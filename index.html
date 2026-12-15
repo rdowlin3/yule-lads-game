@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#172d36" />
+    <title>Yule Lads: Maze Prototype</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="3D maze"></canvas>
+      <header class="topbar">
+        <div><span class="eyebrow">A LITTLE MULTIPLAYER ADVENTURE</span><h1>THE YULE MAZE</h1></div>
+        <div id="status" class="status" role="status">Connecting...</div>
+      </header>
+      <section class="guide" aria-label="How to play">
+        <span class="guide-label">YOUR QUEST</span>
+        <h2>Find a friend.<br />Make some mischief.</h2>
+        <p>Wander the maze and challenge another explorer or the wandering Maze Keeper.</p>
+        <p class="legend">🟠 You &nbsp; 🟡 Explorer &nbsp; 🟣 Keeper</p>
+        <div class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <span>·</span> <kbd>E</kbd> interact</div>
+      </section>
+      <div id="notice" class="notice" role="status">Find someone nearby and press interact.</div>
+      <section id="battle" class="battle" aria-label="Battle" hidden>
+        <span class="guide-label">A FRIENDLY CHALLENGE</span>
+        <h2 id="battle-title">Battle!</h2>
+        <p id="battle-health"></p>
+        <p id="battle-log"></p>
+        <button id="attack" type="button">Attack</button>
+      </section>
+      <div class="controls" aria-label="Touch controls">
+        <div class="dpad">
+          <button type="button" class="up" data-x="0" data-z="-1" aria-label="Move up">▲</button>
+          <button type="button" class="left" data-x="-1" data-z="0" aria-label="Move left">◀</button>
+          <button type="button" class="down" data-x="0" data-z="1" aria-label="Move down">▼</button>
+          <button type="button" class="right" data-x="1" data-z="0" aria-label="Move right">▶</button>
+        </div>
+        <button id="interact" class="interact" type="button">INTERACT <span>E</span></button>
+      </div>
+      <div class="footer">A LITTLE LOST IS A GOOD PLACE TO BE <span>✦</span></div>
+    </div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

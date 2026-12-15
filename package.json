@@ -1,0 +1,30 @@
+{
+  "name": "yule-lads-maze",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n server,client \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "tsx watch src/server/index.ts",
+    "dev:client": "vite --host 0.0.0.0",
+    "start": "tsx src/server/index.ts",
+    "build": "tsc --noEmit && vite build",
+    "test": "tsx --test src/server/game.test.ts"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^9.40.0",
+    "@colyseus/core": "^0.16.26",
+    "@colyseus/ws-transport": "^0.16.5",
+    "colyseus.js": "^0.16.22"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "concurrently": "^9.2.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6"
+  }
+}
