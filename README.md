@@ -15,6 +15,8 @@ Open the address printed by Vite (normally `http://localhost:5173`). Open anothe
 
 Move with **WASD** or arrow keys and press **E** or **Interact** near another character. On touchscreens use the directional buttons and **Interact**. During a battle, press **Attack** on your turn. The first to land three hits wins; after the battle both participants can explore and play again. Orange is you, gold is another player, and purple is the NPC.
 
+Five blue square items appear in random open cells in each maze. Walk over one to pick it up automatically; it follows your character, and each player can carry one at a time. Items do not affect battles. When a player disconnects, their item drops at their last position for someone else to collect.
+
 The camera follows your explorer with a fixed orientation and shows only a nearby portion of the maze. Up and down always correspond to up and down on screen, as do left and right.
 
 To try a phone on the same network, open the Vite network address printed in the terminal. The phone must also be able to reach port 2567 on the development computer; local firewall settings may need adjustment. Each player needs a browser tab or device.

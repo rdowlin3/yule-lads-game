@@ -1,15 +1,18 @@
-import { canOccupy, INTERACTION_DISTANCE } from "../shared/world.ts";
-import type { Battle, Entity, Snapshot } from "../shared/world.ts";
+import { canOccupy, INTERACTION_DISTANCE, MAZE } from "../shared/world.ts";
+import type { Battle, Entity, Item, Snapshot } from "../shared/world.ts";
 
 type Input = { x: number; z: number; until: number };
 type Notice = { recipients: string[]; text: string };
 const MAX_HP = 3;
 const SPEED = 2.6;
+const ITEM_COUNT = 5;
+const PICKUP_DISTANCE = 0.5;
 const SPAWNS = [[1.5, 1.5], [2.5, 1.5], [1.5, 2.5], [2.5, 2.5]] as const;
 
 export class Game {
   readonly entities = new Map<string, Entity>();
   readonly battles = new Map<string, Battle>();
+  readonly items = new Map<string, Item>();
   private readonly inputs = new Map<string, Input>();
   private readonly notices: Notice[] = [];
   private nextBattle = 1;
@@ -21,6 +24,17 @@ export class Game {
       id: "npc", name: "Maze Keeper", kind: "npc",
       x: 7.5, z: 7.5, battleId: null,
     });
+    const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
+      const position = { x: x + 0.5, z: z + 0.5 };
+      return cell === "." && !SPAWNS.some(([sx, sz]) => sx === position.x && sz === position.z) &&
+        !(position.x === 7.5 && position.z === 7.5) ? [position] : [];
+    }));
+    if (cells.length < ITEM_COUNT) throw new Error("Not enough open maze cells to place items.");
+    for (let i = 0; i < ITEM_COUNT; i++) {
+      const [position] = cells.splice(Math.floor(Math.random() * cells.length), 1);
+      const id = `item-${i + 1}`;
+      this.items.set(id, { id, ...position!, carrierId: null });
+    }
   }
 
   addPlayer(id: string): void {
@@ -36,6 +50,15 @@ export class Game {
   removePlayer(id: string): void {
     const player = this.entities.get(id);
     if (player?.battleId) this.endBattle(player.battleId, `${player.name} left the maze. Battle ended.`);
+    if (player) {
+      for (const item of this.items.values()) {
+        if (item.carrierId === id) {
+          item.carrierId = null;
+          item.x = player.x;
+          item.z = player.z;
+        }
+      }
+    }
     this.entities.delete(id);
     this.inputs.delete(id);
   }
@@ -57,6 +80,16 @@ export class Game {
       const player = this.entities.get(id);
       if (player && !player.battleId && input.until >= now) {
         this.move(player, input.x * SPEED * step, input.z * SPEED * step);
+      }
+    }
+    for (const player of this.entities.values()) {
+      if (player.kind !== "player" || player.battleId ||
+          [...this.items.values()].some((item) => item.carrierId === player.id)) continue;
+      const item = [...this.items.values()].find((candidate) =>
+        candidate.carrierId === null && Math.hypot(candidate.x - player.x, candidate.z - player.z) <= PICKUP_DISTANCE);
+      if (item) {
+        item.carrierId = player.id;
+        this.notices.push({ recipients: [player.id], text: "You picked up an item! You can carry one at a time." });
       }
     }
     const npc = this.entities.get("npc")!;
@@ -120,7 +153,7 @@ export class Game {
   }
 
   snapshot(): Snapshot {
-    return { entities: [...this.entities.values()], battles: [...this.battles.values()] };
+    return { entities: [...this.entities.values()], battles: [...this.battles.values()], items: [...this.items.values()] };
   }
 
   takeNotices(): Notice[] {

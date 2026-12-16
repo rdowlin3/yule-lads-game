@@ -30,9 +30,17 @@ export type Battle = {
   log: string;
 };
 
+export type Item = {
+  id: string;
+  x: number;
+  z: number;
+  carrierId: string | null;
+};
+
 export type Snapshot = {
   entities: Entity[];
   battles: Battle[];
+  items: Item[];
 };
 
 export const INTERACTION_DISTANCE = 1.6;

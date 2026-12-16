@@ -76,3 +76,75 @@ test("interaction requires proximity and an unobstructed path", () => {
   assert.equal(game.battles.size, 0);
   assert.match(game.takeNotices()[0]!.text, /No one nearby/);
 });
+
+test("items spawn in distinct open cells away from player and NPC spawns", () => {
+  const game = new Game();
+  const items = [...game.items.values()];
+  assert.equal(items.length, 5);
+  assert.equal(new Set(items.map((item) => `${item.x},${item.z}`)).size, items.length);
+  for (const item of items) {
+    assert.ok(canOccupy(item.x, item.z));
+    assert.equal(item.carrierId, null);
+    assert.ok(![[1.5, 1.5], [2.5, 1.5], [1.5, 2.5], [2.5, 2.5], [7.5, 7.5]]
+      .some(([x, z]) => item.x === x && item.z === z));
+  }
+});
+
+test("pickup is shared, limited to one per player, and dropped on disconnect", () => {
+  const game = new Game();
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const a = game.entities.get("a")!;
+  const b = game.entities.get("b")!;
+  const [first, second] = [...game.items.values()];
+  assert.ok(first && second);
+  a.x = first.x;
+  a.z = first.z;
+  game.update(0, 0);
+  assert.equal(game.snapshot().items.find((item) => item.id === first.id)!.carrierId, "a");
+
+  a.x = second.x;
+  a.z = second.z;
+  game.update(0, 100);
+  assert.equal(second.carrierId, null);
+  b.x = second.x;
+  b.z = second.z;
+  game.update(0, 200);
+  assert.equal(second.carrierId, "b");
+  assert.equal(first.carrierId, "a");
+
+  game.removePlayer("a");
+  assert.equal(first.carrierId, null);
+  assert.deepEqual({ x: first.x, z: first.z }, { x: a.x, z: a.z });
+  game.removePlayer("b");
+  game.addPlayer("c");
+  const c = game.entities.get("c")!;
+  c.x = first.x;
+  c.z = first.z;
+  game.update(0, 300);
+  assert.equal(first.carrierId, "c");
+  assert.equal(second.carrierId, null);
+});
+
+test("NPCs and players in battle do not collect items", () => {
+  const game = new Game();
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const [item] = [...game.items.values()];
+  assert.ok(item);
+  const npc = game.entities.get("npc")!;
+  npc.x = item.x;
+  npc.z = item.z;
+  game.update(0, 0);
+  assert.equal(item.carrierId, null);
+  npc.x = 7.5;
+  npc.z = 7.5;
+
+  const a = game.entities.get("a")!;
+  const b = game.entities.get("b")!;
+  a.x = item.x; a.z = item.z;
+  b.x = item.x; b.z = item.z;
+  game.interact("a");
+  game.update(0, 100);
+  assert.equal(item.carrierId, null);
+});

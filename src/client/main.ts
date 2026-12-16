@@ -46,6 +46,7 @@ const topMaterial = material("wall-top", "#719888");
 const playerMaterial = material("player", "#d9825f");
 const otherMaterial = material("other", "#d9b560");
 const npcMaterial = material("npc", "#87679b");
+const itemMaterial = material("item", "#4398b4");
 const ground = MeshBuilder.CreateGround("ground", { width: 11, height: 10 }, scene);
 ground.position = new Vector3(5.5, -0.02, 5);
 ground.material = floorMaterial;
@@ -63,8 +64,9 @@ for (let z = 0; z < MAZE.length; z++) {
 }
 
 const avatars = new Map<string, { mesh: ReturnType<typeof MeshBuilder.CreateSphere>; target: Vector3 }>();
+const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
 let room: Room | undefined;
-let latest: Snapshot = { entities: [], battles: [] };
+let latest: Snapshot = { entities: [], battles: [], items: [] };
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 const keys = new Set<string>();
 const touches = new Map<number, { x: number; z: number }>();
@@ -79,6 +81,8 @@ function showNotice(text: string): void {
 
 function updateSnapshot(snapshot: Snapshot): void {
   latest = snapshot;
+  // Detach before removing avatars so dropped items are not disposed with their former carrier.
+  for (const mesh of itemMeshes.values()) mesh.parent = null;
   const present = new Set(snapshot.entities.map((entity) => entity.id));
   for (const [id, avatar] of avatars) {
     if (!present.has(id)) {
@@ -96,6 +100,28 @@ function updateSnapshot(snapshot: Snapshot): void {
       avatars.set(entity.id, avatar);
     }
     avatar.target.set(entity.x, 0.4, entity.z);
+  }
+  const presentItems = new Set(snapshot.items.map((item) => item.id));
+  for (const [id, mesh] of itemMeshes) {
+    if (!presentItems.has(id)) {
+      mesh.dispose();
+      itemMeshes.delete(id);
+    }
+  }
+  for (const item of snapshot.items) {
+    let mesh = itemMeshes.get(item.id);
+    if (!mesh) {
+      mesh = MeshBuilder.CreateBox(`item-${item.id}`, { size: 0.35 }, scene);
+      mesh.material = itemMaterial;
+      itemMeshes.set(item.id, mesh);
+    }
+    const carrier = item.carrierId ? avatars.get(item.carrierId) : undefined;
+    if (carrier) {
+      mesh.parent = carrier.mesh;
+      mesh.position.set(0.5, 0.05, 0);
+    } else {
+      mesh.position.set(item.x, 0.175, item.z);
+    }
   }
   updateBattle();
 }
