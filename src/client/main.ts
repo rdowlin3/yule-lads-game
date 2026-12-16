@@ -9,7 +9,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
 import { MAZE } from "../shared/world.ts";
-import type { Snapshot } from "../shared/world.ts";
+import type { Battle, BattleAction, Snapshot } from "../shared/world.ts";
 import { createCamera, followPlayer, resizeCamera } from "./camera.ts";
 import "./style.css";
 
@@ -23,9 +23,14 @@ const canvas = element<HTMLCanvasElement>("#game");
 const status = element<HTMLDivElement>("#status");
 const notice = element<HTMLDivElement>("#notice");
 const battlePanel = element<HTMLElement>("#battle");
-const attackButton = element<HTMLButtonElement>("#attack");
 const interactButton = element<HTMLButtonElement>("#interact");
 const resultPanel = element<HTMLElement>("#result");
+const battleButtons = document.querySelectorAll<HTMLButtonElement>(".battle-actions button");
+const battleRoll = element<HTMLElement>("#battle-roll");
+const rollWheel = element<HTMLElement>("#roll-wheel");
+const rollLegend = element<HTMLElement>("#roll-legend");
+const rollOutcome = element<HTMLElement>("#roll-outcome");
+const rollColors = ["#4e8d70", "#c7775c", "#d3b05e"];
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
 engine.setHardwareScalingLevel(Math.max(1, window.devicePixelRatio / 1.5));
 const scene = new Scene(engine);
@@ -71,7 +76,9 @@ const avatars = new Map<string, { mesh: ReturnType<typeof MeshBuilder.CreateSphe
 const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
 const candyMeshes = new Map<string, TransformNode>();
 let room: Room | undefined;
-let latest: Snapshot = { entities: [], battles: [], items: [], candyCanes: [], result: null };
+let latest: Snapshot = { entities: [], battles: [], items: [], candyCanes: [], result: null, serverTime: 0 };
+let pendingChoice: { battleId: string; round: number; action: BattleAction } | null = null;
+let displayedRoll: string | null = null;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 const keys = new Set<string>();
 const touches = new Map<number, { x: number; z: number }>();
@@ -80,7 +87,7 @@ function showNotice(text: string): void {
   notice.textContent = text;
   if (messageTimer) clearTimeout(messageTimer);
   messageTimer = setTimeout(() => {
-    notice.textContent = "Move close to an item or character and press interact.";
+    notice.textContent = "Collide to battle. Interact near a blue square.";
   }, 6000);
 }
 
@@ -153,17 +160,70 @@ function updateSnapshot(snapshot: Snapshot): void {
   }
   const self = snapshot.entities.find((entity) => entity.id === room?.sessionId);
   element("#your-score").textContent = `You: ${self?.candyCanes ?? 0}`;
+  element("#your-health").textContent = `Health: ${"♥".repeat(self?.health ?? 0)}`;
+  const immunity = self ? Math.max(0, Math.ceil((self.immuneUntil - snapshot.serverTime) / 1000)) : 0;
+  element("#immunity").textContent = immunity ? `Battle immunity: ${immunity}s` : "";
   element("#remaining").textContent = `Remaining: ${snapshot.candyCanes.length}`;
   element("#score-list").textContent = (snapshot.result?.standings ?? snapshot.entities)
     .map((entity) => `${entity.name}: ${entity.candyCanes}`).join("\n");
   resultPanel.hidden = !snapshot.result;
-  interactButton.disabled = !!snapshot.result;
+  interactButton.disabled = !!snapshot.result || !!self?.battleId;
   if (snapshot.result) {
     const winners = snapshot.result.standings.filter((entry) => snapshot.result!.winnerIds.includes(entry.id));
     element("#result-title").textContent = `${winners.map((winner) => winner.name).join(" & ")} ${winners.length === 1 ? "wins" : "win"}!`;
     element("#result-scores").textContent = snapshot.result.standings.map((entry) => `${entry.name}: ${entry.candyCanes}`).join("\n");
   }
   updateBattle();
+}
+
+function updateRoll(battle: Battle): void {
+  const roll = battle.roll;
+  battleRoll.hidden = !roll;
+  if (!roll) {
+    displayedRoll = null;
+    return;
+  }
+  const key = `${battle.id}:${battle.round}`;
+  const angle = 1440 - roll.value * 360;
+  if (displayedRoll !== key) {
+    displayedRoll = key;
+    rollWheel.getAnimations().forEach((animation) => animation.cancel());
+    rollLegend.replaceChildren();
+    let start = 0;
+    const stops: string[] = [];
+    roll.segments.forEach((segment, index) => {
+      const end = start + segment.probability * 100;
+      if (segment.probability > 0) {
+        const color = rollColors[index]!;
+        stops.push(`${color} ${start}% ${end}%`);
+        const entry = document.createElement("div");
+        entry.className = "roll-legend-entry";
+        const swatch = document.createElement("span");
+        swatch.className = "roll-swatch";
+        swatch.style.backgroundColor = color;
+        const label = document.createElement("span");
+        label.textContent = `${segment.label}: ${Math.round(segment.probability * 100)}%`;
+        entry.append(swatch, label);
+        rollLegend.append(entry);
+      }
+      start = end;
+    });
+    rollWheel.style.background = `conic-gradient(${stops.join(", ")})`;
+    rollWheel.style.transform = `rotate(${angle}deg)`;
+    const duration = Math.max(0, Math.min(1400, battle.rollEndsAt - latest.serverTime - 150));
+    if (battle.phase === "rolling" && duration > 0 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      rollWheel.animate(
+        [{ transform: "rotate(0deg)" }, { transform: `rotate(${angle}deg)` }],
+        { duration, easing: "cubic-bezier(.15, .7, .15, 1)", fill: "both" },
+      );
+    }
+  }
+  if (battle.phase === "result") {
+    rollWheel.getAnimations().forEach((animation) => animation.cancel());
+    rollOutcome.textContent = `Result: ${roll.segments[roll.landedIndex]!.label}`;
+  } else {
+    rollOutcome.textContent = "Spinning...";
+  }
 }
 
 function updateBattle(): void {
@@ -177,8 +237,16 @@ function updateBattle(): void {
   const theirHp = battle.first === self.id ? battle.secondHp : battle.firstHp;
   element("#battle-title").textContent = `You vs. ${opponent?.name ?? "opponent"}`;
   element("#battle-health").textContent = `Your hearts: ${"♥".repeat(myHp)}  ·  Their hearts: ${"♥".repeat(theirHp)}`;
-  element("#battle-log").textContent = `${battle.log} ${battle.turn === self.id ? "Your turn!" : "Waiting for their turn..."}`;
-  attackButton.disabled = battle.turn !== self.id;
+  const ready = battle.first === self.id ? battle.firstReady : battle.secondReady;
+  const opponentReady = battle.first === self.id ? battle.secondReady : battle.firstReady;
+  const pending = pendingChoice?.battleId === battle.id && pendingChoice.round === battle.round;
+  const seconds = Math.max(0, Math.ceil((battle.deadline - latest.serverTime) / 1000));
+  element("#battle-timer").textContent = battle.phase === "choosing"
+    ? `Round ${battle.round} · ${seconds}s · ${pending ? `${pendingChoice!.action} locked` : ready ? "Choice locked" : "Choose an action"}${opponentReady ? " · Opponent ready" : ""}`
+    : battle.phase === "rolling" ? "Rolling..." : `Round ${battle.round} result`;
+  updateRoll(battle);
+  element("#battle-log").textContent = battle.log;
+  battleButtons.forEach((button) => { button.disabled = battle.phase !== "choosing" || ready || pending || seconds === 0; });
 }
 
 function sendMovement(): void {
@@ -219,7 +287,16 @@ document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) =>
   button.addEventListener("lostpointercapture", release);
 });
 interactButton.addEventListener("click", () => room?.send("interact"));
-attackButton.addEventListener("click", () => room?.send("attack"));
+battleButtons.forEach((button) => button.addEventListener("click", () => {
+  const self = latest.entities.find((entity) => entity.id === room?.sessionId);
+  const battle = latest.battles.find((candidate) => candidate.id === self?.battleId);
+  const action = button.dataset.action;
+  if (!room || !battle || battle.phase !== "choosing" ||
+      (action !== "attack" && action !== "defend" && action !== "steal" && action !== "flee")) return;
+  pendingChoice = { battleId: battle.id, round: battle.round, action };
+  room.send("battle-choice", { action, round: battle.round });
+  updateBattle();
+}));
 element<HTMLButtonElement>("#play-again").addEventListener("click", () => {
   const url = new URL(location.href);
   url.searchParams.set("newRound", "1");
@@ -258,6 +335,11 @@ async function connect(): Promise<void> {
     status.textContent = "●  IN THE MAZE";
     room.onMessage("snapshot", (snapshot: Snapshot) => updateSnapshot(snapshot));
     room.onMessage("notice", (text: string) => showNotice(text));
+    room.onMessage("battle-error", (text: string) => {
+      pendingChoice = null;
+      showNotice(text);
+      updateBattle();
+    });
     room.onLeave(() => {
       status.textContent = "DISCONNECTED";
       showNotice("Connection lost. Refresh the page to rejoin.");

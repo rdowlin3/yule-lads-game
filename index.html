@@ -17,22 +17,42 @@
         <span class="guide-label">YOUR QUEST</span>
         <h2>Find a friend.<br />Make some mischief.</h2>
         <p>Collect candy canes before they are all gone. The most wins!</p>
-        <p class="legend">🟠 You &nbsp; 🟡 Explorer &nbsp; 🟣 Keeper<br />Walk over candy canes to collect them. Interact with blue squares to pick up or swap.</p>
+        <p class="legend">🟠 You &nbsp; 🟡 Explorer &nbsp; 🟣 Keeper<br />Collide to battle. Walk over candy canes to collect them. Interact with blue squares to pick up or swap.</p>
         <div class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <span>·</span> <kbd>E</kbd> interact</div>
       </section>
       <section class="scores" aria-label="Candy cane scores">
         <span class="guide-label">CANDY CANES</span>
         <div id="your-score">You: 0</div>
+        <div id="your-health"></div>
+        <div id="immunity"></div>
         <div id="remaining">Remaining: 0</div>
         <div id="score-list"></div>
       </section>
-      <div id="notice" class="notice" role="status">Move close to an item or character and press interact.</div>
+      <div id="notice" class="notice" role="status">Collide to battle. Interact near a blue square.</div>
       <section id="battle" class="battle" aria-label="Battle" hidden>
         <span class="guide-label">A FRIENDLY CHALLENGE</span>
         <h2 id="battle-title">Battle!</h2>
         <p id="battle-health"></p>
-        <p id="battle-log"></p>
-        <button id="attack" type="button">Attack</button>
+        <p id="battle-timer"></p>
+        <div id="battle-roll" class="battle-roll" hidden>
+          <div class="wheel-wrap" aria-hidden="true">
+            <div class="wheel-pointer"></div>
+            <div id="roll-wheel" class="roll-wheel"></div>
+            <div class="wheel-hub">ROLL</div>
+          </div>
+          <div class="roll-details">
+            <span class="guide-label">CHANCE ROLL</span>
+            <div id="roll-legend"></div>
+            <div id="roll-outcome" role="status"></div>
+          </div>
+        </div>
+        <p id="battle-log" aria-live="polite"></p>
+        <div class="battle-actions">
+          <button type="button" data-action="attack">Attack</button>
+          <button type="button" data-action="defend">Defend</button>
+          <button type="button" data-action="steal">Steal</button>
+          <button type="button" data-action="flee">Flee</button>
+        </div>
       </section>
       <section id="result" class="result" aria-label="Round results" aria-live="polite" hidden>
         <span class="guide-label">ALL CANDY CANES FOUND</span>

@@ -31,7 +31,7 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
 .up { grid-area: 1 / 2; } .left { grid-area: 2 / 1; } .down { grid-area: 2 / 2; } .right { grid-area: 2 / 3; }
 .interact { border-radius: 30px; padding: 14px 18px; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
 .interact span { margin-left: 7px; color: #d7e5df; }
-.battle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(330px, 85vw); background: #fafbf3; border: 1px solid #fff; box-shadow: 0 15px 70px #163a3066; border-radius: 8px; text-align: center; padding: 24px; }
+.battle { position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(360px, 90vw); max-height: 85dvh; overflow-y: auto; background: #fafbf3; border: 1px solid #fff; box-shadow: 0 15px 70px #163a3066; border-radius: 8px; text-align: center; padding: 20px; }
 .battle[hidden] { display: none; }
 .result { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(330px, 85vw); max-height: 80dvh; overflow-y: auto; background: #fafbf3; border: 1px solid #fff; box-shadow: 0 15px 70px #163a3066; border-radius: 8px; text-align: center; padding: 24px; }
 .result[hidden] { display: none; }
@@ -39,8 +39,20 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
 .battle h2 { font-size: 29px; }
 #battle-health { color: #bd6e58; font-weight: 700; }
 #battle-log { min-height: 40px; }
-#attack { color: #fff; background: #b77552; border: 0; border-radius: 25px; padding: 12px 30px; font-weight: 700; }
-#attack:disabled { background: #a7b3a8; cursor: default; }
+#battle-timer { font-weight: 700; }
+.battle-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.battle-actions button { color: #fff; background: #b77552; border: 0; border-radius: 25px; min-height: 44px; padding: 10px; font-weight: 700; }
+.battle-actions button:disabled { background: #a7b3a8; cursor: default; }
+.battle-roll { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 10px 0; text-align: left; }
+.battle-roll[hidden] { display: none; }
+.wheel-wrap { position: relative; flex: 0 0 108px; height: 108px; }
+.roll-wheel { width: 100%; height: 100%; border: 4px solid #f1e7d8; border-radius: 50%; box-shadow: 0 2px 8px #203d3530; }
+.wheel-pointer { position: absolute; z-index: 1; left: 50%; top: -5px; transform: translateX(-50%); width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-top: 15px solid #233d36; }
+.wheel-hub { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #fafbf3; color: #233d36; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.roll-details { min-width: 0; font-size: 11px; line-height: 1.35; }
+.roll-legend-entry { display: flex; align-items: baseline; gap: 5px; margin-top: 4px; }
+.roll-swatch { flex: 0 0 8px; height: 8px; border-radius: 50%; }
+#roll-outcome { margin-top: 6px; font-weight: 700; color: #355a4e; }
 @media (pointer: coarse), (max-width: 700px) {
   .topbar { padding: 16px; }
   .eyebrow { font-size: 8px; } h1 { font-size: 15px; }

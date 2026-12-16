@@ -19,6 +19,16 @@ export type Entity = {
   z: number;
   battleId: string | null;
   candyCanes: number;
+  health: number;
+  immuneUntil: number;
+};
+
+export type BattleAction = "attack" | "defend" | "steal" | "flee";
+
+export type BattleRoll = {
+  value: number;
+  segments: { label: string; probability: number }[];
+  landedIndex: number;
 };
 
 export type Battle = {
@@ -27,8 +37,14 @@ export type Battle = {
   second: string;
   firstHp: number;
   secondHp: number;
-  turn: string;
+  round: number;
+  deadline: number;
+  phase: "choosing" | "rolling" | "result";
+  firstReady: boolean;
+  secondReady: boolean;
   log: string;
+  roll: BattleRoll | null;
+  rollEndsAt: number;
 };
 
 export type Item = {
@@ -62,9 +78,9 @@ export type Snapshot = {
   items: Item[];
   candyCanes: CandyCane[];
   result: RoundResult | null;
+  serverTime: number;
 };
 
-export const INTERACTION_DISTANCE = 1.6;
 export const PLAYER_RADIUS = 0.22;
 
 export function canOccupy(x: number, z: number): boolean {

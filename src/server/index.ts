@@ -10,14 +10,22 @@ class MazeRoom extends Room {
   onCreate(): void {
     this.onMessage("move", (client, input: unknown) => this.game.setInput(client.sessionId, input, Date.now()));
     this.onMessage("interact", (client) => this.game.interact(client.sessionId));
-    this.onMessage("attack", (client) => this.game.attack(client.sessionId));
+    this.onMessage("battle-choice", (client, value: unknown) => {
+      if (!value || typeof value !== "object" || !("action" in value) || !("round" in value)) {
+        client.send("battle-error", "Invalid battle choice.");
+        return;
+      }
+      const error = this.game.chooseAction(client.sessionId, value.action, value.round, Date.now());
+      if (error) client.send("battle-error", error);
+    });
     this.setSimulationInterval((delta) => {
-      this.game.update(delta / 1000, Date.now());
+      const now = Date.now();
+      this.game.update(delta / 1000, now);
       if (this.game.result && !this.roundLocked) {
         this.roundLocked = true;
         void this.lock().catch((error: unknown) => console.error("Could not lock finished room:", error));
       }
-      this.broadcast("snapshot", this.game.snapshot());
+      this.broadcast("snapshot", this.game.snapshot(now));
       for (const notice of this.game.takeNotices()) {
         for (const client of this.clients) {
           if (notice.recipients.includes(client.sessionId)) client.send("notice", notice.text);
