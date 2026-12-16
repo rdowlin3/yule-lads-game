@@ -5,6 +5,62 @@ import { NpcController } from "./npc.ts";
 import { canOccupy, MAZE } from "../shared/world.ts";
 import type { Item } from "../shared/world.ts";
 
+test("Santa follows a continuous patrol through all four corners and repeats it", () => {
+  const game = new Game(() => 0);
+  const santa = game.entities.get("santa")!;
+  const entities = new Map([[santa.id, santa]]);
+  const controller = new NpcController(() => 0);
+  const corners = new Set<string>();
+  const cells = new Set<string>();
+  let completedLoop = false;
+  for (let i = 0; i < 5000; i++) {
+    controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, i * 100);
+    assert.ok(canOccupy(santa.x, santa.z));
+    cells.add(`${Math.floor(santa.x)},${Math.floor(santa.z)}`);
+    if (santa.x < 15 && santa.z < 15) corners.add("northwest");
+    if (santa.x > 45 && santa.z < 15) corners.add("northeast");
+    if (santa.x > 45 && santa.z > 45) corners.add("southeast");
+    if (santa.x < 15 && santa.z > 45) corners.add("southwest");
+    if (corners.size === 4 && Math.hypot(santa.x - 9.5, santa.z - 7.5) < 0.1) {
+      completedLoop = true;
+      const position = { x: santa.x, z: santa.z };
+      controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, (i + 1) * 100);
+      assert.notDeepEqual({ x: santa.x, z: santa.z }, position);
+      break;
+    }
+  }
+  assert.ok(completedLoop, "Santa completes and restarts the patrol");
+  assert.ok(cells.size > 200, "the patrol covers a substantial portion of the maze");
+});
+
+test("Santa interrupts his patrol to chase and then resumes his next checkpoint", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  const santa = game.entities.get("santa")!;
+  const player = game.entities.get("a")!;
+  const entities = new Map([[santa.id, santa]]);
+  const controller = new NpcController(() => 0);
+  let tick = 0;
+  while (Math.hypot(santa.x - 31.5, santa.z - 5.5) > 0.001 && tick < 1000) {
+    controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, tick++ * 100);
+  }
+  assert.ok(tick < 1000, "Santa reaches his first checkpoint");
+  controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, tick++ * 100);
+  const direction = [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]
+    .find(([dx, dz]) => canOccupy(santa.x + dx!, santa.z + dz!))!;
+  Object.assign(player, { x: santa.x + direction[0]!, z: santa.z + direction[1]! });
+  entities.set(player.id, player);
+  const before = Math.hypot(santa.x - player.x, santa.z - player.z);
+  controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, tick++ * 100);
+  assert.ok(Math.hypot(santa.x - player.x, santa.z - player.z) < before, "Santa leaves the patrol to follow the player");
+  entities.delete(player.id);
+  const limit = tick + 1000;
+  while (Math.hypot(santa.x - 49.5, santa.z - 7.5) > 0.001 && tick < limit) {
+    controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, tick++ * 100);
+  }
+  assert.ok(tick < limit, "Santa resumes toward his next checkpoint");
+});
+
 test("NPCs chase with the requested speeds and the cat abandons a player behind a wall", () => {
   const game = new Game(() => 0);
   game.addPlayer("a");
