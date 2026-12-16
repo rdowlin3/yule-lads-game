@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
+import { Scene } from "@babylonjs/core/scene.js";
+import { createCamera, followPlayer, resizeCamera } from "./camera.ts";
+
+test("camera follows without rotating and world directions match screen directions", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  scene.useRightHandedSystem = true;
+  const camera = createCamera(scene);
+  resizeCamera(camera, 1);
+  const { alpha, beta, radius } = camera;
+
+  for (let i = 0; i < 30; i++) {
+    followPlayer(camera, new Vector3(4, 0.4, 3));
+    camera.getViewMatrix(true);
+  }
+  assert.equal(camera.alpha, alpha);
+  assert.equal(camera.beta, beta);
+  assert.equal(camera.radius, radius);
+  assert.ok(camera.target.x > 3 && camera.target.z > 2);
+
+  const transform = camera.getViewMatrix().multiply(camera.getProjectionMatrix(true));
+  const project = (point: Vector3) => Vector3.Project(point, Matrix.Identity(), transform, new Viewport(0, 0, 800, 800));
+  const center = project(camera.target);
+  const right = project(camera.target.add(new Vector3(1, 0, 0)));
+  const up = project(camera.target.add(new Vector3(0, 0, -1)));
+  assert.ok(right.x > center.x && Math.abs(right.y - center.y) < 0.01);
+  assert.ok(up.y < center.y && Math.abs(up.x - center.x) < 0.01);
+  engine.dispose();
+});
+
+test("zoom limits the visible maze area at portrait, landscape, and ultrawide aspects", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const camera = createCamera(scene);
+  for (const aspect of [0.4, 1, 16 / 9, 4]) {
+    resizeCamera(camera, aspect);
+    const width = camera.orthoRight! - camera.orthoLeft!;
+    const height = camera.orthoTop! - camera.orthoBottom!;
+    assert.ok(width <= 6.001);
+    assert.ok(height / Math.cos(camera.beta) < 10);
+    assert.ok(Math.abs(width / height - aspect) < 0.00001);
+  }
+  engine.dispose();
+});

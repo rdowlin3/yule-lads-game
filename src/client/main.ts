@@ -1,4 +1,3 @@
-import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -10,6 +9,7 @@ import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
 import { MAZE } from "../shared/world.ts";
 import type { Snapshot } from "../shared/world.ts";
+import { createCamera, followPlayer, resizeCamera } from "./camera.ts";
 import "./style.css";
 
 function element<T extends HTMLElement>(selector: string): T {
@@ -27,10 +27,9 @@ const interactButton = element<HTMLButtonElement>("#interact");
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
 engine.setHardwareScalingLevel(Math.max(1, window.devicePixelRatio / 1.5));
 const scene = new Scene(engine);
+scene.useRightHandedSystem = true;
 scene.clearColor = new Color4(0.75, 0.84, 0.82, 1);
-const camera = new ArcRotateCamera("camera", -Math.PI / 2, 0.35, 16, new Vector3(1.5, 0, 1.5), scene);
-camera.mode = ArcRotateCamera.ORTHOGRAPHIC_CAMERA;
-camera.minZ = 0.1;
+const camera = createCamera(scene);
 const light = new HemisphericLight("daylight", new Vector3(0, 1, 0), scene);
 light.intensity = 0.9;
 
@@ -160,11 +159,7 @@ setInterval(sendMovement, 100);
 function resize(): void {
   engine.resize();
   const aspect = engine.getRenderWidth() / engine.getRenderHeight();
-  const halfHeight = aspect < 1 ? 7 : 5;
-  camera.orthoTop = halfHeight;
-  camera.orthoBottom = -halfHeight;
-  camera.orthoLeft = -halfHeight * aspect;
-  camera.orthoRight = halfHeight * aspect;
+  resizeCamera(camera, aspect);
 }
 window.addEventListener("resize", resize);
 resize();
@@ -173,7 +168,7 @@ engine.runRenderLoop(() => {
     avatar.mesh.position = Vector3.Lerp(avatar.mesh.position, avatar.target, 0.2);
   }
   const self = room && avatars.get(room.sessionId);
-  if (self) camera.target = Vector3.Lerp(camera.target, new Vector3(self.mesh.position.x, 0, self.mesh.position.z), 0.08);
+  if (self) followPlayer(camera, self.mesh.position);
   scene.render();
 });
 

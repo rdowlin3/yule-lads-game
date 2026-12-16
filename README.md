@@ -15,6 +15,8 @@ Open the address printed by Vite (normally `http://localhost:5173`). Open anothe
 
 Move with **WASD** or arrow keys and press **E** or **Interact** near another character. On touchscreens use the directional buttons and **Interact**. During a battle, press **Attack** on your turn. The first to land three hits wins; after the battle both participants can explore and play again. Orange is you, gold is another player, and purple is the NPC.
 
+The camera follows your explorer with a fixed orientation and shows only a nearby portion of the maze. Up and down always correspond to up and down on screen, as do left and right.
+
 To try a phone on the same network, open the Vite network address printed in the terminal. The phone must also be able to reach port 2567 on the development computer; local firewall settings may need adjustment. Each player needs a browser tab or device.
 
 ## Commands
@@ -29,5 +31,7 @@ The client defaults to port 2567 on the page's hostname. Set `VITE_GAME_SERVER_U
 ## Prototype limitations
 
 This is an in-memory proof of concept, not a production service. There are no accounts, persistence, reconnect recovery, invitations, or production-ready abuse controls. Battles start immediately when a player interacts with a nearby available character; there is no challenge acceptance screen. Closing a tab ends its battle. Use only a trusted network until authentication, rate limiting, deployment security, and additional testing are in place.
+
+The zoomed-in view is visual only: the full maze and entity positions are still available to the client.
 
 Colyseus 0.16 is used for compatibility with Node 20. Its transitive `nanoid` dependency currently has npm audit advisories; evaluate a supported Colyseus upgrade on a newer Node version before public deployment.
