@@ -97,3 +97,23 @@ test("timed-out players lose to the chosen action without a roll", () => {
   assert.deepEqual(both.steal, [0, 0]);
   assert.equal(both.flee, false);
 });
+
+test("swords and shields adjust attack odds, not steal odds, including opposed attacks and timeouts", () => {
+  const sword = resolveBattleRound(["attack", "defend"], [0, 0], ["A", "B"], () => 0.34, ["sword", null]);
+  assert.equal(sword.roll!.segments[0]!.probability, 0.35);
+  assert.deepEqual(sword.damage, [0, 1]);
+  const shield = resolveBattleRound(["attack", "steal"], [0, 0], ["A", "B"], () => 0.65, [null, "shield"]);
+  assert.equal(shield.roll!.segments[0]!.probability, 0.65);
+  assert.deepEqual(shield.damage, [0, 0]);
+  const combined = resolveBattleRound(["attack", "defend"], [0, 0], ["A", "B"], () => 0.25, ["sword", "shield"]);
+  assert.equal(combined.roll!.segments[0]!.probability, 0.25);
+  const opposed = resolveBattleRound(["attack", "attack"], [0, 0], ["A", "B"], () => 0.59, ["sword", null]);
+  assert.equal(opposed.roll!.segments[0]!.probability, 0.6);
+  const reversed = resolveBattleRound(["attack", "attack"], [0, 0], ["A", "B"], () => 0.4, [null, "sword"]);
+  assert.equal(reversed.roll!.segments[0]!.probability, 0.4);
+  const steal = resolveBattleRound(["steal", "defend"], [0, 0], ["A", "B"], () => 0.3, ["sword", "shield"]);
+  assert.equal(steal.roll!.segments[0]!.probability, 0.25);
+  const timeout = resolveBattleRound(["attack", null], [0.25, 0], ["A", "B"], () => 0.9, [null, "shield"]);
+  assert.equal(timeout.roll!.segments[0]!.probability, 0.9);
+  assert.deepEqual(timeout.damage, [0, 0]);
+});

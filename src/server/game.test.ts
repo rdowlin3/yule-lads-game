@@ -258,7 +258,7 @@ test("defeat drops rounded-up half in the closest reachable unoccupied cells", (
     b.health = 1;
     b.candyCanes = count;
     game.items.clear();
-    game.items.set("item", { id: "item", x: 1.5, z: 3.5, carrierId: null });
+    game.items.set("item", { id: "item", type: "sword", x: 1.5, z: 3.5, carrierId: null, inFlight: false });
     game.candyCanes.clear();
     game.candyCanes.set("existing", { id: "existing", x: 2.5, z: 3.5 });
     game.update(0, 1000);
@@ -282,6 +282,7 @@ test("defeat drops rounded-up half in the closest reachable unoccupied cells", (
 
 test("interaction away from items does not start a battle", () => {
   const game = new Game();
+  game.items.clear();
   game.addPlayer("a");
   game.addPlayer("b");
   const a = game.entities.get("a")!;
@@ -301,7 +302,14 @@ test("interaction away from items does not start a battle", () => {
 test("items spawn in distinct open cells away from player and NPC spawns", () => {
   const game = new Game();
   const items = [...game.items.values()];
-  assert.equal(items.length, 5);
+  assert.equal(items.length, 41);
+  for (const type of ["sword", "shield", "eggnog"]) {
+    assert.equal(items.filter((item) => item.type === type).length, 5);
+  }
+  assert.equal(items.filter((item) => item.type === "snowball").length, 25);
+  assert.equal(items.filter((item) => item.type === "key").length, 1);
+  assert.ok(canOccupy(game.safe.x, game.safe.z));
+  assert.ok(items.every((item) => item.x !== game.safe.x || item.z !== game.safe.z));
   assert.equal(new Set(items.map((item) => `${item.x},${item.z}`)).size, items.length);
   for (const item of items) {
     assert.ok(canOccupy(item.x, item.z));
@@ -330,7 +338,7 @@ test("candy canes are collected once, independently of held items, and ties shar
   game.addPlayer("a");
   game.addPlayer("b");
   game.items.clear();
-  game.items.set("item", { id: "item", x: 1.5, z: 1.5, carrierId: null });
+  game.items.set("item", { id: "item", type: "sword", x: 1.5, z: 1.5, carrierId: null, inFlight: false });
   game.interact("a");
   game.candyCanes.clear();
   game.candyCanes.set("first", { id: "first", x: 1.5, z: 1.5 });
@@ -419,8 +427,8 @@ test("interaction picks up and swaps items, which remain available to other play
   const a = game.entities.get("a")!;
   const b = game.entities.get("b")!;
   game.items.clear();
-  const first: Item = { id: "first", x: 4.5, z: 1.5, carrierId: null };
-  const second: Item = { id: "second", x: 5.5, z: 1.5, carrierId: null };
+  const first: Item = { id: "first", type: "sword", x: 4.5, z: 1.5, carrierId: null, inFlight: false };
+  const second: Item = { id: "second", type: "shield", x: 5.5, z: 1.5, carrierId: null, inFlight: false };
   game.items.set(first.id, first);
   game.items.set(second.id, second);
   a.x = first.x;
@@ -462,8 +470,8 @@ test("interact selects the nearest available item and is blocked during battle",
   const a = game.entities.get("a")!;
   const b = game.entities.get("b")!;
   game.items.clear();
-  const farther: Item = { id: "farther", x: 4.9, z: 1.5, carrierId: null };
-  const nearer: Item = { id: "nearer", x: 4.6, z: 1.5, carrierId: null };
+  const farther: Item = { id: "farther", type: "sword", x: 4.9, z: 1.5, carrierId: null, inFlight: false };
+  const nearer: Item = { id: "nearer", type: "shield", x: 4.6, z: 1.5, carrierId: null, inFlight: false };
   game.items.set(farther.id, farther);
   game.items.set(nearer.id, nearer);
   a.x = 4.5; a.z = 1.5;
@@ -484,4 +492,194 @@ test("interact selects the nearest available item and is blocked during battle",
   game.update(0, 200);
   assert.equal(farther.carrierId, null);
   assert.equal(nearer.carrierId, "a");
+});
+
+test("the key unlocks the safe for 15 bonus canes and both relocate without duplication", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  const player = game.entities.get("a")!;
+  const key = [...game.items.values()].find((item) => item.type === "key")!;
+  player.x = key.x;
+  player.z = key.z;
+  game.interact("a", 0);
+  assert.equal(key.carrierId, "a");
+  player.x = game.safe.x;
+  player.z = game.safe.z;
+  const oldSafe = { ...game.safe };
+  game.interact("a", 0);
+  assert.equal(player.candyCanes, 15);
+  assert.equal(game.candyCanes.size, 100);
+  assert.equal(key.carrierId, null);
+  assert.equal([...game.items.values()].filter((item) => item.type === "key").length, 1);
+  assert.notDeepEqual(game.safe, oldSafe);
+  assert.ok(canOccupy(key.x, key.z) && canOccupy(game.safe.x, game.safe.z));
+  assert.notDeepEqual({ x: key.x, z: key.z }, game.safe);
+  game.interact("a", 0);
+  assert.equal(player.candyCanes, 15);
+});
+
+test("defeated players drop their carried item at the battle location", () => {
+  const game = new Game(() => 0.1);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const b = game.entities.get("b")!;
+  b.x = 1.9;
+  b.health = 1;
+  const key = [...game.items.values()].find((item) => item.type === "key")!;
+  key.carrierId = "b";
+  game.update(0, 1000);
+  game.chooseAction("a", "attack", 1, 1001);
+  game.chooseAction("b", "defend", 1, 1001);
+  game.update(0, 1100);
+  game.update(0, 2800);
+  assert.equal(key.carrierId, null);
+  assert.deepEqual({ x: key.x, z: key.z }, { x: 1.9, z: 1.5 });
+  assert.notDeepEqual({ x: b.x, z: b.z }, { x: key.x, z: key.z });
+});
+
+test("large safe-bonus scores can be dropped even when there are fewer open cells", () => {
+  const game = new Game(() => 0.1);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const b = game.entities.get("b")!;
+  b.x = 1.9;
+  b.health = 1;
+  b.candyCanes = 6000;
+  game.update(0, 1000);
+  game.chooseAction("a", "attack", 1, 1001);
+  game.chooseAction("b", "defend", 1, 1001);
+  game.update(0, 1100);
+  game.update(0, 2800);
+  assert.equal(b.candyCanes, 3000);
+  assert.equal([...game.candyCanes.keys()].filter((id) => id.startsWith("dropped-candy-")).length, 3000);
+});
+
+test("eggnog blocks opponent flee choices, including the NPC's automatic choice", () => {
+  const game = new Game(() => 0.99);
+  game.addPlayer("a");
+  const npc = game.entities.get("npc")!;
+  [...game.items.values()].find((item) => item.type === "eggnog")!.carrierId = "a";
+  npc.x = 1.9;
+  npc.z = 1.5;
+  game.update(0, 1000);
+  const battle = [...game.battles.values()][0]!;
+  assert.notEqual(battle.choices[0], "flee");
+  assert.equal(game.chooseAction("a", "flee", 1, 1001), undefined);
+  game.removePlayer("a", 1002);
+
+  const other = new Game(() => 0);
+  other.addPlayer("a");
+  other.addPlayer("b");
+  other.entities.get("b")!.x = 1.9;
+  [...other.items.values()].find((item) => item.type === "eggnog")!.carrierId = "b";
+  other.update(0, 1000);
+  assert.match(other.chooseAction("a", "flee", 1, 1001)!, /eggnog/);
+  assert.equal(other.chooseAction("a", "attack", 1, 1001), undefined);
+});
+
+test("snowballs travel, stun for three seconds, and are replaced; walls stop them", () => {
+  const game = new Game(() => 0.5);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const a = game.entities.get("a")!;
+  const b = game.entities.get("b")!;
+  a.x = 4.5; a.z = 1.5;
+  b.x = 6.5; b.z = 1.5;
+  const snowball = [...game.items.values()].find((item) => item.type === "snowball")!;
+  snowball.carrierId = "a";
+  const previousPosition = { x: snowball.x, z: snowball.z };
+  game.throwItem("a", 0);
+  assert.equal(snowball.carrierId, "a");
+  game.setInput("a", { x: 1, z: 0 }, 0);
+  game.setInput("a", { x: 0, z: 0 }, 0);
+  game.throwItem("a", 0);
+  assert.equal(snowball.carrierId, null);
+  assert.equal(snowball.inFlight, false);
+  assert.notDeepEqual({ x: snowball.x, z: snowball.z }, previousPosition);
+  assert.ok(canOccupy(snowball.x, snowball.z));
+  assert.equal([...game.items.values()].filter((item) => item.type === "snowball").length, 25);
+  assert.equal(game.snapshot(0).projectiles.length, 1);
+  game.update(0.1, 100);
+  game.update(0.1, 200);
+  game.update(0.1, 300);
+  assert.equal(b.stunnedUntil, 3300);
+  assert.equal(game.projectiles.size, 0);
+  const x = b.x;
+  game.setInput("b", { x: 1, z: 0 }, 400);
+  game.update(0.1, 400);
+  assert.equal(b.x, x);
+  game.setInput("b", { x: 1, z: 0 }, 3300);
+  game.update(0.1, 3300);
+  assert.ok(b.x > x);
+
+  a.x = 2.5; a.z = 2.5;
+  snowball.carrierId = "a";
+  game.setInput("a", { x: 1, z: 0 }, 3400);
+  game.setInput("a", { x: 0, z: 0 }, 3400);
+  game.throwItem("a", 3400);
+  game.update(0.1, 3500);
+  assert.equal(game.projectiles.size, 0);
+});
+
+test("non-snowball items travel three spaces, pass characters harmlessly, and can be picked up after landing", () => {
+  for (const type of ["sword", "shield", "eggnog", "key"] as const) {
+    const game = new Game(() => 0.5);
+    game.addPlayer("a");
+    game.addPlayer("b");
+    const a = game.entities.get("a")!;
+    const b = game.entities.get("b")!;
+    a.x = 4.5; a.z = 1.5;
+    b.x = 6.5; b.z = 1.5;
+    b.immuneUntil = 10000;
+    game.items.clear();
+    const item: Item = { id: "thrown", type, x: a.x, z: a.z, carrierId: "a", inFlight: false };
+    game.items.set(item.id, item);
+    game.throwItem("a", 0);
+    assert.equal(item.carrierId, "a");
+    game.setInput("a", { x: 1, z: 0 }, 0);
+    game.setInput("a", { x: 0, z: 0 }, 0);
+    game.throwItem("a", 0);
+    assert.equal(item.carrierId, null);
+    assert.equal(item.inFlight, true);
+    assert.equal(game.snapshot(0).items[0]!.inFlight, true);
+    game.update(0.1, 100);
+    b.x = item.x;
+    game.interact("b", 100);
+    assert.equal(item.carrierId, null);
+    b.x = 6.5;
+    for (let i = 2; i <= 5; i++) game.update(0.1, i * 100);
+    assert.equal(item.inFlight, false);
+    assert.ok(Math.abs(item.x - 7.5) < 1e-9);
+    assert.equal(item.z, 1.5);
+    assert.equal(b.stunnedUntil, 0);
+    assert.equal(game.projectiles.size, 0);
+    b.x = item.x;
+    game.interact("b", 500);
+    assert.equal(item.carrierId, "b");
+    assert.equal(game.items.size, 1);
+  }
+});
+
+test("a thrown key lands before a wall and remains available after its thrower disconnects", () => {
+  const game = new Game(() => 0.5);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const a = game.entities.get("a")!;
+  const b = game.entities.get("b")!;
+  a.x = 2.5; a.z = 2.5;
+  const key = [...game.items.values()].find((item) => item.type === "key")!;
+  key.carrierId = "a";
+  game.setInput("a", { x: 1, z: 0 }, 0);
+  game.throwItem("a", 0);
+  game.removePlayer("a", 1);
+  game.update(0.1, 100);
+  assert.equal(key.inFlight, false);
+  assert.equal(key.carrierId, null);
+  assert.ok(key.x > 2.5 && key.x < 3);
+  assert.ok(canOccupy(key.x, key.z));
+  assert.equal([...game.items.values()].filter((item) => item.type === "key").length, 1);
+  game.items.forEach((item) => { if (item.id !== key.id) game.items.delete(item.id); });
+  b.x = key.x; b.z = key.z;
+  game.interact("b", 100);
+  assert.equal(key.carrierId, "b");
 });

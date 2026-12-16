@@ -1,5 +1,5 @@
 import { canOccupy, MAZE, PLAYER_COLORS } from "../shared/world.ts";
-import type { Battle, BattleAction, CandyCane, Entity, Item, PlayerColor, RoundResult, Snapshot } from "../shared/world.ts";
+import type { Battle, BattleAction, CandyCane, Entity, Item, ItemType, PlayerColor, Projectile, RoundResult, Snapshot } from "../shared/world.ts";
 import { resolveBattleRound } from "./battle.ts";
 import type { BattleOutcome } from "./battle.ts";
 
@@ -7,7 +7,10 @@ type Input = { x: number; z: number; until: number };
 type Notice = { recipients: string[]; text: string };
 const MAX_HP = 3;
 const SPEED = 2.6;
-const ITEM_COUNT = 5;
+const ITEM_TYPES: ItemType[] = [
+  ...Array<ItemType>(5).fill("sword"), ...Array<ItemType>(5).fill("shield"),
+  ...Array<ItemType>(5).fill("eggnog"), ...Array<ItemType>(25).fill("snowball"), "key",
+];
 const CANDY_CANE_COUNT = 100;
 const PICKUP_DISTANCE = 0.5;
 const COLLISION_DISTANCE = 0.64;
@@ -15,6 +18,8 @@ const IMMUNITY_MS = 15_000;
 const TURN_MS = 30_000;
 const ROLL_MS = 1_700;
 const RESULT_MS = 1_800;
+const THROW_SPEED = 7;
+const ITEM_THROW_DISTANCE = 3;
 const ACTIONS: BattleAction[] = ["attack", "defend", "steal", "flee"];
 const SPAWNS = [[1.5, 1.5], [2.5, 1.5], [1.5, 2.5], [2.5, 2.5]] as const;
 
@@ -30,13 +35,18 @@ export class Game {
   readonly battles = new Map<string, ActiveBattle>();
   readonly items = new Map<string, Item>();
   readonly candyCanes = new Map<string, CandyCane>();
+  readonly projectiles = new Map<string, Projectile>();
+  safe: { x: number; z: number };
   result: RoundResult | null = null;
   private readonly inputs = new Map<string, Input>();
+  private readonly directions = new Map<string, { x: number; z: number }>();
+  private readonly thrownItems = new Map<string, { dx: number; dz: number; remaining: number }>();
   private readonly slots = new Map<string, number>();
   private readonly notices: Notice[] = [];
   private readonly droppedCandyAvailableAt = new Map<string, number>();
   private nextBattle = 1;
   private nextDroppedCandy = 1;
+  private nextProjectile = 1;
   private npcDirection = { x: 0, z: 0 };
   private nextNpcTurn = 0;
   private readonly random: () => number;
@@ -45,19 +55,20 @@ export class Game {
     this.random = random;
     this.entities.set("npc", {
       id: "npc", name: "Maze Keeper", kind: "npc", color: "#87679b",
-      x: 7.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0,
+      x: 7.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
     });
     const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
       const position = { x: x + 0.5, z: z + 0.5 };
       return cell === "." && !SPAWNS.some(([sx, sz]) => sx === position.x && sz === position.z) &&
         !(position.x === 7.5 && position.z === 7.5) ? [position] : [];
     }));
-    if (cells.length < ITEM_COUNT + CANDY_CANE_COUNT) throw new Error("Not enough open maze cells to place collectibles.");
-    for (let i = 0; i < ITEM_COUNT; i++) {
+    if (cells.length < ITEM_TYPES.length + CANDY_CANE_COUNT + 1) throw new Error("Not enough open maze cells to place collectibles.");
+    for (let i = 0; i < ITEM_TYPES.length; i++) {
       const [position] = cells.splice(Math.floor(this.random() * cells.length), 1);
       const id = `item-${i + 1}`;
-      this.items.set(id, { id, ...position!, carrierId: null });
+      this.items.set(id, { id, type: ITEM_TYPES[i]!, ...position!, carrierId: null, inFlight: false });
     }
+    this.safe = cells.splice(Math.floor(this.random() * cells.length), 1)[0]!;
     for (let i = 0; i < CANDY_CANE_COUNT; i++) {
       const [position] = cells.splice(Math.floor(this.random() * cells.length), 1);
       const id = `candy-${i + 1}`;
@@ -73,35 +84,29 @@ export class Game {
     if (slot < 0) throw new Error("The maze is full.");
     const [x, z] = SPAWNS[slot]!;
     this.slots.set(id, slot);
-    this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0 });
+    this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0 });
   }
 
   removePlayer(id: string, now = Date.now()): void {
     const player = this.entities.get(id);
     if (player?.battleId) this.endBattle(player.battleId, `${player.name} left the maze. Battle ended.`, now);
-    if (player) {
-      for (const item of this.items.values()) {
-        if (item.carrierId === id) {
-          item.carrierId = null;
-          item.x = player.x;
-          item.z = player.z;
-        }
-      }
-    }
+    if (player) this.dropItem(player);
     this.entities.delete(id);
     this.slots.delete(id);
     this.inputs.delete(id);
+    this.directions.delete(id);
   }
 
   setInput(id: string, value: unknown, now: number): void {
     const player = this.entities.get(id);
-    if (this.result || !player || player.kind !== "player" || player.battleId) return;
+    if (this.result || !player || player.kind !== "player" || player.battleId || player.stunnedUntil > now) return;
     if (!value || typeof value !== "object" || !("x" in value) || !("z" in value) ||
         typeof value.x !== "number" || typeof value.z !== "number" ||
         !Number.isFinite(value.x) || !Number.isFinite(value.z)) return;
     const length = Math.hypot(value.x, value.z);
     const scale = length > 1 ? 1 / length : 1;
     this.inputs.set(id, { x: value.x * scale, z: value.z * scale, until: now + 350 });
+    if (length > 0) this.directions.set(id, { x: value.x / length, z: value.z / length });
   }
 
   update(dt: number, now: number): void {
@@ -110,12 +115,12 @@ export class Game {
     const step = Math.min(Math.max(dt, 0), 0.1);
     for (const [id, input] of this.inputs) {
       const player = this.entities.get(id);
-      if (player && !player.battleId && input.until >= now) {
+      if (player && !player.battleId && player.stunnedUntil <= now && input.until >= now) {
         this.move(player, input.x * SPEED * step, input.z * SPEED * step);
       }
     }
     const npc = this.entities.get("npc")!;
-    if (!npc.battleId) {
+    if (!npc.battleId && npc.stunnedUntil <= now) {
       if (now >= this.nextNpcTurn) {
         const directions = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }];
         this.npcDirection = directions[Math.floor(this.random() * directions.length)]!;
@@ -123,6 +128,8 @@ export class Game {
       }
       this.move(npc, this.npcDirection.x * step, this.npcDirection.z * step);
     }
+    this.advanceProjectiles(step, now);
+    this.advanceThrownItems(step);
     this.detectCollisions(now);
     for (const entity of this.entities.values()) {
       if (entity.battleId) continue;
@@ -138,29 +145,58 @@ export class Game {
     if (this.candyCanes.size === 0) this.finishRound();
   }
 
-  interact(id: string): void {
+  interact(id: string, now = Date.now()): void {
     const player = this.entities.get(id);
-    if (this.result || !player || player.kind !== "player" || player.battleId) return;
+    if (this.result || !player || player.kind !== "player" || player.battleId || player.stunnedUntil > now) return;
+    const held = this.heldItem(id);
+    if (held?.type === "key" && Math.hypot(this.safe.x - player.x, this.safe.z - player.z) <= PICKUP_DISTANCE) {
+      player.candyCanes += 15;
+      held.carrierId = null;
+      Object.assign(held, this.randomOpenPosition());
+      this.safe = this.randomOpenPosition();
+      this.notices.push({ recipients: [id], text: "Safe unlocked! You found 15 candy canes. The key and safe moved." });
+      return;
+    }
     const item = [...this.items.values()]
-      .filter((candidate) => candidate.carrierId === null)
+      .filter((candidate) => candidate.carrierId === null && !candidate.inFlight)
       .map((candidate) => ({ item: candidate, distance: Math.hypot(candidate.x - player.x, candidate.z - player.z) }))
       .filter((candidate) => candidate.distance <= PICKUP_DISTANCE)
       .sort((a, b) => a.distance - b.distance)[0]?.item;
     if (item) {
-      const held = [...this.items.values()].find((candidate) => candidate.carrierId === id);
-      if (held) {
-        held.carrierId = null;
-        held.x = player.x;
-        held.z = player.z;
-      }
+      if (held) this.dropItem(player);
       item.carrierId = id;
       this.notices.push({
         recipients: [id],
-        text: held ? "You swapped items and dropped the previous one." : "You picked up an item! You can carry one at a time.",
+        text: held ? `You swapped items and picked up ${item.type}.` : `You picked up ${item.type}! You can carry one item.`,
       });
       return;
     }
-    this.notices.push({ recipients: [id], text: "No item nearby. Move closer to a blue square." });
+    this.notices.push({ recipients: [id], text: "No item nearby. Move closer to a colored square." });
+  }
+
+  throwItem(id: string, now: number): void {
+    const player = this.entities.get(id);
+    const item = this.heldItem(id);
+    if (this.result || !player || player.kind !== "player" || player.battleId || player.stunnedUntil > now) return;
+    if (!item) {
+      this.notices.push({ recipients: [id], text: "Pick up an item first." });
+      return;
+    }
+    const direction = this.directions.get(id);
+    if (!direction) {
+      this.notices.push({ recipients: [id], text: "Move in a direction before throwing." });
+      return;
+    }
+    if (item.type === "snowball") {
+      const projectileId = `snowball-${this.nextProjectile++}`;
+      this.projectiles.set(projectileId, { id: projectileId, ownerId: id, x: player.x, z: player.z, dx: direction.x, dz: direction.z });
+      item.carrierId = null;
+      Object.assign(item, this.randomOpenPosition());
+    } else {
+      this.dropItem(player);
+      item.inFlight = true;
+      this.thrownItems.set(item.id, { dx: direction.x, dz: direction.z, remaining: ITEM_THROW_DISTANCE });
+    }
   }
 
   chooseAction(id: string, action: unknown, round: unknown, now: number): string | undefined {
@@ -168,9 +204,11 @@ export class Game {
     const battle = player?.battleId ? this.battles.get(player.battleId) : undefined;
     if (this.result || !player || player.kind !== "player" || !battle) return "You are not in an active battle.";
     if (battle.phase !== "choosing" || now >= battle.deadline || round !== battle.round) return "That battle turn has ended.";
+    if (player.stunnedUntil > now) return "You are stunned.";
     const choice = ACTIONS.find((candidate) => candidate === action);
     if (!choice) return "Invalid battle action.";
     const index = battle.first === id ? 0 : 1;
+    if (choice === "flee" && this.heldItem(index === 0 ? battle.second : battle.first)?.type === "eggnog") return "Your opponent's eggnog prevents fleeing.";
     if (battle.choices[index]) return "Your choice is already locked in.";
     battle.choices[index] = choice;
     if (index === 0) battle.firstReady = true;
@@ -183,7 +221,8 @@ export class Game {
       entities: [...this.entities.values()],
       battles: [...this.battles.values()].map(({ id, first, second, firstHp, secondHp, round, deadline, phase, firstReady, secondReady, log, roll, rollEndsAt }) =>
         ({ id, first, second, firstHp, secondHp, round, deadline, phase, firstReady, secondReady, log, roll, rollEndsAt })),
-      items: [...this.items.values()], candyCanes: [...this.candyCanes.values()], result: this.result, serverTime: now,
+      items: [...this.items.values()], safe: this.safe, projectiles: [...this.projectiles.values()],
+      candyCanes: [...this.candyCanes.values()], result: this.result, serverTime: now,
     };
   }
 
@@ -206,10 +245,10 @@ export class Game {
     const entities = [...this.entities.values()];
     for (let i = 0; i < entities.length; i++) {
       const first = entities[i]!;
-      if (first.battleId || first.immuneUntil > now) continue;
+      if (first.battleId || first.immuneUntil > now || first.stunnedUntil > now) continue;
       for (let j = i + 1; j < entities.length; j++) {
         const second = entities[j]!;
-        if (second.battleId || second.immuneUntil > now || (first.kind === "npc" && second.kind === "npc")) continue;
+        if (second.battleId || second.immuneUntil > now || second.stunnedUntil > now || (first.kind === "npc" && second.kind === "npc")) continue;
         if (Math.hypot(first.x - second.x, first.z - second.z) > COLLISION_DISTANCE) continue;
         const id = String(this.nextBattle++);
         const battle: ActiveBattle = {
@@ -222,18 +261,22 @@ export class Game {
         second.battleId = id;
         this.inputs.delete(first.id);
         this.inputs.delete(second.id);
-        this.chooseNpcAction(battle);
+        this.chooseNpcAction(battle, now);
         this.battles.set(id, battle);
         break;
       }
     }
   }
 
-  private chooseNpcAction(battle: ActiveBattle): void {
+  private chooseNpcAction(battle: ActiveBattle, now: number): void {
     const index = this.entities.get(battle.first)?.kind === "npc" ? 0
       : this.entities.get(battle.second)?.kind === "npc" ? 1 : null;
-    if (index === null) return;
-    battle.choices[index] = ACTIONS[Math.floor(this.random() * ACTIONS.length)]!;
+    if (index === null || battle.choices[index]) return;
+    const npc = this.entities.get(index === 0 ? battle.first : battle.second)!;
+    if (npc.stunnedUntil > now) return;
+    const opponent = index === 0 ? battle.second : battle.first;
+    const actions = this.heldItem(opponent)?.type === "eggnog" ? ACTIONS.filter((action) => action !== "flee") : ACTIONS;
+    battle.choices[index] = actions[Math.floor(this.random() * actions.length)]!;
     if (index === 0) battle.firstReady = true;
     else battle.secondReady = true;
   }
@@ -243,8 +286,10 @@ export class Game {
       const first = this.entities.get(battle.first);
       const second = this.entities.get(battle.second);
       if (!first || !second) continue;
+      if (battle.phase === "choosing" && now < battle.deadline) this.chooseNpcAction(battle, now);
       if (battle.phase === "choosing" && ((battle.firstReady && battle.secondReady) || now >= battle.deadline)) {
-        battle.outcome = resolveBattleRound(battle.choices, battle.penalties, [first.name, second.name], this.random);
+        battle.outcome = resolveBattleRound(battle.choices, battle.penalties, [first.name, second.name], this.random,
+          [this.heldItem(first.id)?.type ?? null, this.heldItem(second.id)?.type ?? null]);
         if (battle.outcome.roll) {
           battle.roll = battle.outcome.roll;
           battle.phase = "rolling";
@@ -269,7 +314,7 @@ export class Game {
           battle.outcome = null;
           battle.roll = null;
           battle.rollEndsAt = 0;
-          this.chooseNpcAction(battle);
+          this.chooseNpcAction(battle, now);
         }
       }
     }
@@ -307,6 +352,7 @@ export class Game {
   }
 
   private respawn(entity: Entity, now: number): void {
+    this.dropItem(entity);
     const dropCount = Math.ceil(entity.candyCanes / 2);
     const occupied = new Set([
       ...[...this.candyCanes.values()].map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`),
@@ -332,25 +378,32 @@ export class Game {
         }
       }
     }
-    if (positions.length < dropCount) throw new Error("Not enough nearby open cells to drop candy canes.");
+    // Safe bonuses can make a player's score larger than the number of open cells.
+    for (let i = 0; positions.length < dropCount; i++) {
+      const cell = queue[i % queue.length]!;
+      positions.push({ x: cell.x + 0.5, z: cell.z + 0.5 });
+    }
     for (const position of positions) {
       const id = `dropped-candy-${this.nextDroppedCandy++}`;
       this.candyCanes.set(id, { id, ...position });
       this.droppedCandyAvailableAt.set(id, now + 1_000);
     }
     entity.candyCanes -= dropCount;
-    const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
+    const available = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
       const position = { x: x + 0.5, z: z + 0.5 };
       return cell === "." &&
-        [...this.entities.values()].every((other) => other.id === entity.id || Math.hypot(other.x - position.x, other.z - position.z) > 1) &&
-        [...this.candyCanes.values()].every((cane) => Math.hypot(cane.x - position.x, cane.z - position.z) > PICKUP_DISTANCE)
+        [...this.entities.values()].every((other) => other.id === entity.id || Math.hypot(other.x - position.x, other.z - position.z) > 1)
         ? [position] : [];
     }));
+    const empty = available.filter((position) =>
+      [...this.candyCanes.values()].every((cane) => Math.hypot(cane.x - position.x, cane.z - position.z) > PICKUP_DISTANCE));
+    const cells = empty.length ? empty : available;
     if (cells.length === 0) throw new Error("No safe cell available for respawn.");
     const position = cells[Math.floor(this.random() * cells.length)]!;
     entity.x = position.x;
     entity.z = position.z;
     entity.health = MAX_HP;
+    entity.stunnedUntil = 0;
   }
 
   private endBattle(id: string, text: string, now: number): void {
@@ -366,6 +419,83 @@ export class Game {
     }
     this.battles.delete(id);
     this.notices.push({ recipients: [battle.first, battle.second], text });
+  }
+
+  private heldItem(id: string): Item | undefined {
+    return [...this.items.values()].find((item) => item.carrierId === id);
+  }
+
+  private dropItem(entity: Entity): void {
+    const item = this.heldItem(entity.id);
+    if (!item) return;
+    item.carrierId = null;
+    item.x = entity.x;
+    item.z = entity.z;
+  }
+
+  private randomOpenPosition(): { x: number; z: number } {
+    const occupied = new Set([
+      `${Math.floor(this.safe.x)},${Math.floor(this.safe.z)}`,
+      ...[...this.entities.values()].map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`),
+      ...[...this.items.values()].filter((item) => item.carrierId === null)
+        .map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`),
+    ]);
+    const available = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) =>
+      cell === "." && !occupied.has(`${x},${z}`) ? [{ x: x + 0.5, z: z + 0.5 }] : []));
+    const candyCells = new Set([...this.candyCanes.values()].map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`));
+    const empty = available.filter(({ x, z }) => !candyCells.has(`${Math.floor(x)},${Math.floor(z)}`));
+    const cells = empty.length ? empty : available;
+    if (!cells.length) throw new Error("No open cell available for an item or safe.");
+    return cells[Math.floor(this.random() * cells.length)]!;
+  }
+
+  private advanceProjectiles(step: number, now: number): void {
+    for (const projectile of this.projectiles.values()) {
+      const distance = step * THROW_SPEED;
+      const segments = Math.ceil(distance / 0.05);
+      for (let i = 0; i < segments; i++) {
+        projectile.x += projectile.dx * distance / segments;
+        projectile.z += projectile.dz * distance / segments;
+        if (MAZE[Math.floor(projectile.z)]?.[Math.floor(projectile.x)] !== ".") {
+          this.projectiles.delete(projectile.id);
+          break;
+        }
+        const target = [...this.entities.values()].find((entity) =>
+          entity.id !== projectile.ownerId && Math.hypot(entity.x - projectile.x, entity.z - projectile.z) <= 0.32);
+        if (target) {
+          target.stunnedUntil = now + 3_000;
+          this.inputs.delete(target.id);
+          this.projectiles.delete(projectile.id);
+          this.notices.push({ recipients: [target.id, projectile.ownerId], text: `${target.name} was stunned for 3 seconds!` });
+          break;
+        }
+      }
+    }
+  }
+
+  private advanceThrownItems(step: number): void {
+    for (const [id, trajectory] of this.thrownItems) {
+      const item = this.items.get(id);
+      if (!item) throw new Error("Cannot advance a missing thrown item.");
+      const distance = Math.min(step * THROW_SPEED, trajectory.remaining);
+      const segments = Math.ceil(distance / 0.05);
+      for (let i = 0; i < segments; i++) {
+        const x = item.x + trajectory.dx * distance / segments;
+        const z = item.z + trajectory.dz * distance / segments;
+        if (!canOccupy(x, z)) {
+          item.inFlight = false;
+          this.thrownItems.delete(id);
+          break;
+        }
+        item.x = x;
+        item.z = z;
+      }
+      trajectory.remaining -= distance;
+      if (trajectory.remaining <= 0) {
+        item.inFlight = false;
+        this.thrownItems.delete(id);
+      }
+    }
   }
 
   private move(entity: Entity, dx: number, dz: number): void {

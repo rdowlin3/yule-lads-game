@@ -77,6 +77,7 @@ export type Entity = {
   candyCanes: number;
   health: number;
   immuneUntil: number;
+  stunnedUntil: number;
 };
 
 export type BattleAction = "attack" | "defend" | "steal" | "flee";
@@ -103,11 +104,31 @@ export type Battle = {
   rollEndsAt: number;
 };
 
+export const ITEM_COLORS = {
+  sword: "#df694a",
+  shield: "#5289c2",
+  eggnog: "#e5ba48",
+  key: "#be75c8",
+  snowball: "#f7faff",
+} as const;
+export type ItemType = keyof typeof ITEM_COLORS;
+
 export type Item = {
   id: string;
+  type: ItemType;
   x: number;
   z: number;
   carrierId: string | null;
+  inFlight: boolean;
+};
+
+export type Projectile = {
+  id: string;
+  ownerId: string;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
 };
 
 export type CandyCane = {
@@ -132,6 +153,8 @@ export type Snapshot = {
   entities: Entity[];
   battles: Battle[];
   items: Item[];
+  safe: { x: number; z: number };
+  projectiles: Projectile[];
   candyCanes: CandyCane[];
   result: RoundResult | null;
   serverTime: number;

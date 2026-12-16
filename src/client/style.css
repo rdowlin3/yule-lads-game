@@ -24,6 +24,7 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
 .footer { position: absolute; bottom: 28px; left: 32px; font-size: 9px; font-weight: 700; letter-spacing: .12em; }
 .footer span { color: #c8895c; }
 .controls { position: absolute; right: 32px; bottom: 30px; display: flex; align-items: end; gap: 20px; }
+.item-controls { display: flex; gap: 8px; }
 .dpad { display: none; grid-template: repeat(2, 45px) / repeat(3, 45px); gap: 4px; }
 .dpad button, .interact { color: #fff; background: #355a4e; border: 1px solid #ffffff80; box-shadow: 0 4px 12px #203d3530; }
 .dpad button { border-radius: 8px; }
@@ -69,7 +70,8 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
   .guide h2 { font-size: 18px; } .guide p { display: none; }
   .guide .legend { display: block; font-size: 10px; margin-bottom: 0; }
   .key-hint, .footer { display: none; }
-  .controls { left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); justify-content: space-between; }
+  .controls { left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); justify-content: space-between; gap: 8px; }
+  .item-controls { flex-direction: column; }
   .dpad { display: grid; }
   .notice { bottom: 130px; width: max-content; max-width: 90%; font-size: 11px; }
 }

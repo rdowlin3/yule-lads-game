@@ -26,6 +26,9 @@ class MazeRoom extends Room {
     this.onMessage("interact", (client) => {
       if (this.session.phase === "running") this.session.game.interact(client.sessionId);
     });
+    this.onMessage("throw", (client) => {
+      if (this.session.phase === "running") this.session.game.throwItem(client.sessionId, Date.now());
+    });
     this.onMessage("battle-choice", (client, value: unknown) => {
       if (this.session.phase !== "running") return;
       if (!value || typeof value !== "object" || !("action" in value) || !("round" in value)) {

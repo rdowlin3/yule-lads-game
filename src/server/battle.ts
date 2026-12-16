@@ -1,4 +1,4 @@
-import type { BattleAction, BattleRoll } from "../shared/world.ts";
+import type { BattleAction, BattleRoll, ItemType } from "../shared/world.ts";
 
 export type BattleOutcome = {
   damage: [number, number];
@@ -14,12 +14,18 @@ export function resolveBattleRound(
   penalties: [number, number],
   names: [string, string],
   random: () => number,
+  items: [ItemType | null, ItemType | null] = [null, null],
 ): BattleOutcome {
   const outcome: BattleOutcome = { damage: [0, 0], steal: [0, 0], penalty: [0, 0], flee: false, roll: null, log: "" };
   const [first, second] = actions;
   const other = (index: 0 | 1): 0 | 1 => index === 0 ? 1 : 0;
-  const chance = (base: number, index: 0 | 1) =>
-    Math.min(1, Math.max(0, Math.round((base - penalties[index] + penalties[other(index)]) * 100) / 100));
+  const clampChance = (value: number) => Math.min(1, Math.max(0, Math.round(value * 100) / 100));
+  const adjusted = (base: number, index: 0 | 1) => base - penalties[index] + penalties[other(index)];
+  const chance = (base: number, index: 0 | 1) => clampChance(adjusted(base, index));
+  const attackBonus = (index: 0 | 1) =>
+    (items[index] === "sword" ? 0.1 : 0) - (items[other(index)] === "shield" ? 0.1 : 0);
+  const attackChance = (base: number, index: 0 | 1) =>
+    clampChance(adjusted(base, index) + attackBonus(index));
   const roll = (segments: BattleRoll["segments"]) => {
     const value = random();
     let cumulative = 0;
@@ -35,9 +41,9 @@ export function resolveBattleRound(
     return landedIndex;
   };
   const indexOf = (action: BattleAction): 0 | 1 => first === action ? 0 : 1;
-  const attack = (attacker: 0 | 1, probability: number) => {
+  const attack = (attacker: 0 | 1, probability: number, automatic = false) => {
     const target = other(attacker);
-    const hitChance = chance(probability, attacker);
+    const hitChance = automatic ? clampChance(probability + attackBonus(attacker)) : attackChance(probability, attacker);
     const hit = roll([
       { label: `${names[attacker]} hits`, probability: hitChance },
       { label: `${names[attacker]} misses`, probability: 1 - hitChance },
@@ -64,6 +70,11 @@ export function resolveBattleRound(
     }
     const active: 0 | 1 = first ? 0 : 1;
     const action = actions[active];
+    if (action === "attack" && attackBonus(active) < 0) {
+      attack(active, 1, true);
+      outcome.log = `${names[other(active)]} ran out of time. ${outcome.log}`;
+      return outcome;
+    }
     if (action === "attack") outcome.damage[other(active)] = 1;
     if (action === "steal") outcome.steal[active] = 3;
     if (action === "flee") outcome.flee = true;
@@ -71,7 +82,7 @@ export function resolveBattleRound(
     return outcome;
   }
   if (first === "attack" && second === "attack") {
-    const firstChance = chance(0.5, 0);
+    const firstChance = clampChance(adjusted(0.5, 0) + attackBonus(0) - attackBonus(1));
     const landed = roll([
       { label: `${names[0]} hits`, probability: firstChance },
       { label: `${names[1]} hits`, probability: 1 - firstChance },

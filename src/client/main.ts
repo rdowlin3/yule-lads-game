@@ -9,7 +9,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
-import { MAZE } from "../shared/world.ts";
+import { ITEM_COLORS, MAZE } from "../shared/world.ts";
 import type { Battle, BattleAction, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
 import { createCamera, followPlayer, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
@@ -25,6 +25,7 @@ const status = element<HTMLDivElement>("#status");
 const notice = element<HTMLDivElement>("#notice");
 const battlePanel = element<HTMLElement>("#battle");
 const interactButton = element<HTMLButtonElement>("#interact");
+const throwButton = element<HTMLButtonElement>("#throw");
 const resultPanel = element<HTMLElement>("#result");
 const joinPanel = element<HTMLElement>("#join-panel");
 const waitingPanel = element<HTMLElement>("#waiting-panel");
@@ -57,7 +58,13 @@ const floorMaterial = material("snow", "#dce9df");
 const wallMaterial = material("pine", "#426b5e");
 const topMaterial = material("wall-top", "#719888");
 const avatarMaterials = new Map<string, StandardMaterial>();
-const itemMaterial = material("item", "#4398b4");
+const itemMaterials = Object.fromEntries(
+  Object.entries(ITEM_COLORS).map(([type, color]) => [type, material(`item-${type}`, color)]),
+) as Record<keyof typeof ITEM_COLORS, StandardMaterial>;
+const safeMaterial = material("safe", "#535b68");
+const safeMesh = MeshBuilder.CreateBox("safe", { size: 0.6 }, scene);
+safeMesh.material = safeMaterial;
+const snowballMaterial = material("snowball-projectile", "#ffffff");
 const candyRed = material("candy-red", "#c7484b");
 const candyWhite = material("candy-white", "#fff9ec");
 const ground = MeshBuilder.CreateGround("ground", { width: MAZE[0].length, height: MAZE.length }, scene);
@@ -87,9 +94,10 @@ for (let z = 0; z < MAZE.length; z++) {
 
 const avatars = new Map<string, { mesh: ReturnType<typeof MeshBuilder.CreateSphere>; target: Vector3 }>();
 const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
+const projectileMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateSphere>>();
 const candyMeshes = new Map<string, TransformNode>();
 let room: Room | undefined;
-let latest: Snapshot = { entities: [], battles: [], items: [], candyCanes: [], result: null, serverTime: 0 };
+let latest: Snapshot = { entities: [], battles: [], items: [], safe: { x: 0, z: 0 }, projectiles: [], candyCanes: [], result: null, serverTime: 0 };
 let role: SessionRole = "unjoined";
 let phase: RoomSnapshot["phase"] = "lobby";
 let pendingChoice: { battleId: string; round: number; action: BattleAction } | null = null;
@@ -102,7 +110,7 @@ function showNotice(text: string): void {
   notice.textContent = text;
   if (messageTimer) clearTimeout(messageTimer);
   messageTimer = setTimeout(() => {
-    notice.textContent = "Collide to battle. Interact near a blue square.";
+    notice.textContent = "Collide to battle. Interact near a colored item.";
   }, 6000);
 }
 
@@ -144,7 +152,7 @@ function updateSnapshot(snapshot: Snapshot): void {
     let mesh = itemMeshes.get(item.id);
     if (!mesh) {
       mesh = MeshBuilder.CreateBox(`item-${item.id}`, { size: 0.35 }, scene);
-      mesh.material = itemMaterial;
+      mesh.material = itemMaterials[item.type];
       itemMeshes.set(item.id, mesh);
     }
     const carrier = item.carrierId ? avatars.get(item.carrierId) : undefined;
@@ -152,8 +160,25 @@ function updateSnapshot(snapshot: Snapshot): void {
       mesh.parent = carrier.mesh;
       mesh.position.set(0.5, 0.05, 0);
     } else {
-      mesh.position.set(item.x, 0.175, item.z);
+      mesh.position.set(item.x, item.inFlight ? 0.4 : 0.175, item.z);
     }
+  }
+  safeMesh.position.set(snapshot.safe.x, 0.3, snapshot.safe.z);
+  const presentProjectiles = new Set(snapshot.projectiles.map((projectile) => projectile.id));
+  for (const [id, mesh] of projectileMeshes) {
+    if (!presentProjectiles.has(id)) {
+      mesh.dispose();
+      projectileMeshes.delete(id);
+    }
+  }
+  for (const projectile of snapshot.projectiles) {
+    let mesh = projectileMeshes.get(projectile.id);
+    if (!mesh) {
+      mesh = MeshBuilder.CreateSphere(projectile.id, { diameter: 0.22, segments: 8 }, scene);
+      mesh.material = snowballMaterial;
+      projectileMeshes.set(projectile.id, mesh);
+    }
+    mesh.position.set(projectile.x, 0.4, projectile.z);
   }
   const presentCandy = new Set(snapshot.candyCanes.map((cane) => cane.id));
   for (const [id, mesh] of candyMeshes) {
@@ -179,15 +204,20 @@ function updateSnapshot(snapshot: Snapshot): void {
     candyMeshes.set(cane.id, root);
   }
   const self = snapshot.entities.find((entity) => entity.id === room?.sessionId);
+  const held = snapshot.items.find((item) => item.carrierId === self?.id);
   element("#your-score").textContent = self ? `You: ${self.candyCanes}` : "";
   element("#your-health").textContent = self ? `Health: ${"♥".repeat(self.health)}` : "";
+  element("#your-item").textContent = self ? `Item: ${held?.type ?? "none"}` : "";
+  const stun = self ? Math.max(0, Math.ceil((self.stunnedUntil - snapshot.serverTime) / 1000)) : 0;
+  element("#stunned").textContent = stun ? `Stunned: ${stun}s` : "";
   const immunity = self ? Math.max(0, Math.ceil((self.immuneUntil - snapshot.serverTime) / 1000)) : 0;
   element("#immunity").textContent = immunity ? `Battle immunity: ${immunity}s` : "";
   element("#remaining").textContent = `Remaining: ${snapshot.candyCanes.length}`;
   element("#score-list").textContent = (snapshot.result?.standings ?? snapshot.entities)
     .map((entity) => `${entity.name}: ${entity.candyCanes}`).join("\n");
   resultPanel.hidden = !snapshot.result;
-  interactButton.disabled = phase !== "running" || role !== "player" || !!self?.battleId;
+  interactButton.disabled = phase !== "running" || role !== "player" || !!self?.battleId || stun > 0;
+  throwButton.disabled = interactButton.disabled || !held;
   if (snapshot.result) {
     const winners = snapshot.result.standings.filter((entry) => snapshot.result!.winnerIds.includes(entry.id));
     element("#result-title").textContent = `${winners.map((winner) => winner.name).join(" & ")} ${winners.length === 1 ? "wins" : "win"}!`;
@@ -282,6 +312,7 @@ function updateBattle(): void {
   if (!battle || !self || latest.result) return;
   const opponentId = battle.first === self.id ? battle.second : battle.first;
   const opponent = latest.entities.find((entity) => entity.id === opponentId);
+  const fleeBlocked = latest.items.some((item) => item.carrierId === opponentId && item.type === "eggnog");
   const myHp = battle.first === self.id ? battle.firstHp : battle.secondHp;
   const theirHp = battle.first === self.id ? battle.secondHp : battle.firstHp;
   element("#battle-title").textContent = `You vs. ${opponent?.name ?? "opponent"}`;
@@ -295,7 +326,11 @@ function updateBattle(): void {
     : battle.phase === "rolling" ? "Rolling..." : `Round ${battle.round} result`;
   updateRoll(battle);
   element("#battle-log").textContent = battle.log;
-  battleButtons.forEach((button) => { button.disabled = battle.phase !== "choosing" || ready || pending || seconds === 0; });
+  element("#flee-hint").textContent = fleeBlocked ? "Opponent's eggnog prevents fleeing." : "";
+  battleButtons.forEach((button) => {
+    button.disabled = battle.phase !== "choosing" || ready || pending || seconds === 0 ||
+      self.stunnedUntil > latest.serverTime || (button.dataset.action === "flee" && fleeBlocked);
+  });
 }
 
 function sendMovement(): void {
@@ -312,13 +347,18 @@ function sendMovement(): void {
 window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return;
   const key = event.key.toLowerCase();
-  if (["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright", "e"].includes(key)) {
+  if (["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright", "e", "f"].includes(key)) {
     event.preventDefault();
     keys.add(key);
     if (key === "e" && !event.repeat) room?.send("interact");
+    if (key === "f" && !event.repeat) room?.send("throw");
+    if (key !== "e" && key !== "f") sendMovement();
   }
 });
-window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
+window.addEventListener("keyup", (event) => {
+  const key = event.key.toLowerCase();
+  if (keys.delete(key) && key !== "e" && key !== "f") sendMovement();
+});
 window.addEventListener("blur", () => { keys.clear(); touches.clear(); sendMovement(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { keys.clear(); touches.clear(); sendMovement(); }
@@ -337,6 +377,7 @@ document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) =>
   button.addEventListener("lostpointercapture", release);
 });
 interactButton.addEventListener("click", () => room?.send("interact"));
+throwButton.addEventListener("click", () => room?.send("throw"));
 battleButtons.forEach((button) => button.addEventListener("click", () => {
   const self = latest.entities.find((entity) => entity.id === room?.sessionId);
   const battle = latest.battles.find((candidate) => candidate.id === self?.battleId);

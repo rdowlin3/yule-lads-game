@@ -17,18 +17,20 @@
         <span class="guide-label">YOUR QUEST</span>
         <h2>Find a friend.<br />Make some mischief.</h2>
         <p>Collect candy canes before they are all gone. The most wins!</p>
-        <p class="legend">Explorers choose their colors; the Keeper is purple.<br />Collide to battle. Walk over candy canes to collect them. Interact with blue squares to pick up or swap.</p>
-        <div class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <span>·</span> <kbd>E</kbd> interact</div>
+        <p class="legend">Items: red sword, blue shield, gold eggnog, purple key, white snowball. The safe is gray. Interact to pick up or swap.</p>
+        <div class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <span>·</span> <kbd>E</kbd> interact <span>·</span> <kbd>F</kbd> throw</div>
       </section>
       <section class="scores" aria-label="Candy cane scores">
         <span class="guide-label">CANDY CANES</span>
         <div id="your-score">You: 0</div>
         <div id="your-health"></div>
+        <div id="your-item"></div>
+        <div id="stunned"></div>
         <div id="immunity"></div>
         <div id="remaining">Remaining: 0</div>
         <div id="score-list"></div>
       </section>
-      <div id="notice" class="notice" role="status">Collide to battle. Interact near a blue square.</div>
+      <div id="notice" class="notice" role="status">Collide to battle. Interact near a colored item.</div>
       <button id="start-game" class="start-game" type="button" hidden>Start game</button>
       <section id="join-panel" class="overlay" aria-label="Join the game">
         <form id="join-form" class="join-card">
@@ -73,6 +75,7 @@
           </div>
         </div>
         <p id="battle-log" aria-live="polite"></p>
+        <p id="flee-hint"></p>
         <div class="battle-actions">
           <button type="button" data-action="attack">Attack</button>
           <button type="button" data-action="defend">Defend</button>
@@ -93,7 +96,10 @@
           <button type="button" class="down" data-x="0" data-z="1" aria-label="Move down">▼</button>
           <button type="button" class="right" data-x="1" data-z="0" aria-label="Move right">▶</button>
         </div>
-        <button id="interact" class="interact" type="button">INTERACT <span>E</span></button>
+        <div class="item-controls">
+          <button id="interact" class="interact" type="button">INTERACT <span>E</span></button>
+          <button id="throw" class="interact" type="button" disabled>THROW <span>F</span></button>
+        </div>
       </div>
       <div class="footer">A LITTLE LOST IS A GOOD PLACE TO BE <span>✦</span></div>
     </div>
