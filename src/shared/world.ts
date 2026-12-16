@@ -63,6 +63,7 @@ export const MAZE = [
 
 export const PLAYER_COLORS = ["#d9825f", "#d9b560", "#4e8d70", "#5289c2"] as const;
 export const MAX_HEALTH = 3;
+export const ROLL_DURATION_MS = 4_700;
 export type PlayerColor = typeof PLAYER_COLORS[number];
 export type SessionRole = "unjoined" | "admin" | "player" | "waiting";
 export type GamePhase = "lobby" | "running" | "finished";

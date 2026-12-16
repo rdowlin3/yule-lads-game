@@ -11,7 +11,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
-import { HEALING_ANIMATION_MS, ITEM_COLORS, MAX_HEALTH, MAZE } from "../shared/world.ts";
+import { HEALING_ANIMATION_MS, ITEM_COLORS, MAX_HEALTH, MAZE, ROLL_DURATION_MS } from "../shared/world.ts";
 import type { Battle, BattleAction, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
 import { createCamera, followPlayer, panOverview, pointerDirection, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
@@ -500,7 +500,7 @@ function updateRoll(battle: Battle): void {
     });
     rollWheel.style.background = `conic-gradient(${stops.join(", ")})`;
     rollWheel.style.transform = `rotate(${angle}deg)`;
-    const duration = Math.max(0, Math.min(1400, battle.rollEndsAt - latest.serverTime - 150));
+    const duration = Math.max(0, Math.min(ROLL_DURATION_MS - 300, battle.rollEndsAt - latest.serverTime - 150));
     if (battle.phase === "rolling" && duration > 0 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       rollWheel.animate(
         [{ transform: "rotate(0deg)" }, { transform: `rotate(${angle}deg)` }],

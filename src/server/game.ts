@@ -1,4 +1,4 @@
-import { canOccupy, HEALING_ANIMATION_MS, MAX_HEALTH, MAZE, PLAYER_COLORS } from "../shared/world.ts";
+import { canOccupy, HEALING_ANIMATION_MS, MAX_HEALTH, MAZE, PLAYER_COLORS, ROLL_DURATION_MS } from "../shared/world.ts";
 import type { Battle, BattleAction, CandyCane, Entity, Item, ItemType, PlayerColor, Projectile, RoundResult, Snapshot } from "../shared/world.ts";
 import { resolveBattleRound } from "./battle.ts";
 import type { BattleOutcome } from "./battle.ts";
@@ -17,7 +17,6 @@ const COLLISION_DISTANCE = 0.64;
 const IMMUNITY_MS = 15_000;
 const NPC_COOLDOWN_MS = 30_000;
 const TURN_MS = 30_000;
-const ROLL_MS = 1_700;
 const RESULT_MS = 1_800;
 const FLEE_DISTANCE = 2.5;
 const THROW_SPEED = 7;
@@ -379,7 +378,7 @@ export class Game {
         if (battle.outcome.roll) {
           battle.roll = battle.outcome.roll;
           battle.phase = "rolling";
-          battle.phaseUntil = now + ROLL_MS;
+          battle.phaseUntil = now + ROLL_DURATION_MS;
           battle.rollEndsAt = battle.phaseUntil;
           battle.log = "Rolling...";
         } else {
