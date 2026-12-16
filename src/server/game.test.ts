@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Game } from "./game.ts";
 import { NpcController } from "./npc.ts";
-import { canOccupy, MAZE } from "../shared/world.ts";
+import { canOccupy, HEALING_ANIMATION_MS, MAZE } from "../shared/world.ts";
 import type { Item } from "../shared/world.ts";
 
 test("Santa follows a continuous patrol through all four corners and repeats it", () => {
@@ -996,32 +996,69 @@ test("large safe-bonus scores can be dropped even when there are fewer open cell
   assert.equal([...game.candyCanes.keys()].filter((id) => id.startsWith("dropped-candy-")).length, 3000);
 });
 
-test("eggnog blocks opponent flee choices, including the NPC's automatic choice", () => {
-  const game = new Game(() => 0.99);
+test("drinking held eggnog restores health and consumes it before picking up nearby items", () => {
+  const game = new Game(() => 0.5);
   game.addPlayer("a");
-  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
-  const npc = game.entities.get("npc")!;
-  [...game.items.values()].find((item) => item.type === "eggnog")!.carrierId = "a";
-  npc.x = 1.9;
-  npc.z = 1.5;
-  game.update(0, 1000);
-  const battle = [...game.battles.values()][0]!;
-  assert.notEqual(battle.choices[0], "flee");
-  assert.equal(game.chooseAction("a", "flee", 1, 1001), undefined);
-  game.removePlayer("a", 1002);
+  const player = game.entities.get("a")!;
+  Object.assign(player, { x: 4.5, z: 1.5, health: 1 });
+  game.items.clear();
+  const eggnog: Item = { id: "nog", type: "eggnog", x: 4.5, z: 1.5, carrierId: null, inFlight: false };
+  game.items.set(eggnog.id, eggnog);
+  game.interact("a", 1000);
+  assert.equal(eggnog.carrierId, "a");
+  assert.equal(player.health, 1, "picking up eggnog does not drink it");
+  assert.match(game.takeNotices().at(-1)!.text, /Interact again/);
+  const sword: Item = { id: "sword", type: "sword", x: 4.5, z: 1.5, carrierId: null, inFlight: false };
+  game.items.set(sword.id, sword);
+  game.interact("a", 1100);
+  assert.equal(player.health, 3);
+  assert.equal(game.items.has(eggnog.id), false);
+  assert.equal(sword.carrierId, null);
+  assert.equal(game.snapshot(1100).entities.find((entity) => entity.id === "a")!.healingUntil, 1100 + HEALING_ANIMATION_MS);
+  assert.match(game.takeNotices().at(-1)!.text, /restored your health/);
+  game.interact("a", 1200);
+  assert.equal(sword.carrierId, "a");
+});
 
-  const other = new Game(() => 0);
-  other.addPlayer("a");
-  other.addPlayer("b");
-  Object.assign(other.entities.get("npc")!, { x: 7.5, z: 7.5 });
-  Object.assign(other.entities.get("santa")!, { x: 9.5, z: 7.5 });
-  Object.assign(other.entities.get("gryla")!, { x: 15.5, z: 7.5 });
-  Object.assign(other.entities.get("a")!, { x: 1.5, z: 1.5 });
-  Object.assign(other.entities.get("b")!, { x: 1.9, z: 1.5 });
-  [...other.items.values()].find((item) => item.type === "eggnog")!.carrierId = "b";
-  other.update(0, 1000);
-  assert.match(other.chooseAction("a", "flee", 1, 1001)!, /eggnog/);
-  assert.equal(other.chooseAction("a", "attack", 1, 1001), undefined);
+test("full-health players keep their eggnog and can swap it", () => {
+  const game = new Game(() => 0.5);
+  game.addPlayer("a");
+  const player = game.entities.get("a")!;
+  game.items.clear();
+  const eggnog: Item = { id: "nog", type: "eggnog", x: player.x, z: player.z, carrierId: "a", inFlight: false };
+  game.items.set(eggnog.id, eggnog);
+  game.interact("a", 1000);
+  assert.equal(eggnog.carrierId, "a");
+  assert.equal(player.healingUntil, 0);
+  assert.match(game.takeNotices().at(-1)!.text, /already full/);
+  const shield: Item = { id: "shield", type: "shield", x: player.x, z: player.z, carrierId: null, inFlight: false };
+  game.items.set(shield.id, shield);
+  game.interact("a", 1100);
+  assert.equal(shield.carrierId, "a");
+  assert.equal(eggnog.carrierId, null);
+});
+
+test("eggnog cannot be drunk while stunned or in battle and no longer blocks fleeing", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  Object.assign(game.entities.get("npc")!, { x: 7.5, z: 7.5 });
+  Object.assign(game.entities.get("santa")!, { x: 9.5, z: 7.5 });
+  Object.assign(game.entities.get("gryla")!, { x: 15.5, z: 7.5 });
+  const player = game.entities.get("b")!;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(player, { x: 1.9, z: 1.5, health: 1, stunnedUntil: 1000 });
+  const eggnog = [...game.items.values()].find((item) => item.type === "eggnog")!;
+  eggnog.carrierId = "b";
+  game.interact("b", 999);
+  assert.equal(player.health, 1);
+  assert.equal(eggnog.carrierId, "b");
+  game.update(0, 1000);
+  assert.ok(player.battleId);
+  game.interact("b", 1001);
+  assert.equal(player.health, 1);
+  assert.equal(eggnog.carrierId, "b");
+  assert.equal(game.chooseAction("a", "flee", 1, 1001), undefined);
 });
 
 test("aimed throws use the supplied direction and reject invalid directions", () => {

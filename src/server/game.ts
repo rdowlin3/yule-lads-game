@@ -1,4 +1,4 @@
-import { canOccupy, MAZE, PLAYER_COLORS } from "../shared/world.ts";
+import { canOccupy, HEALING_ANIMATION_MS, MAX_HEALTH, MAZE, PLAYER_COLORS } from "../shared/world.ts";
 import type { Battle, BattleAction, CandyCane, Entity, Item, ItemType, PlayerColor, Projectile, RoundResult, Snapshot } from "../shared/world.ts";
 import { resolveBattleRound } from "./battle.ts";
 import type { BattleOutcome } from "./battle.ts";
@@ -6,7 +6,6 @@ import { NpcController } from "./npc.ts";
 
 type Input = { x: number; z: number; until: number };
 type Notice = { recipients: string[]; text: string; channel?: "battle-log" };
-const MAX_HP = 3;
 const SPEED = 2.6;
 const ITEM_TYPES: ItemType[] = [
   ...Array<ItemType>(5).fill("sword"), ...Array<ItemType>(5).fill("shield"),
@@ -67,15 +66,15 @@ export class Game {
     const takePosition = () => cells.splice(Math.floor(this.random() * cells.length), 1)[0]!;
     this.entities.set("npc", {
       id: "npc", name: "Yule Cat", kind: "npc", color: "#87679b",
-      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HEALTH, immuneUntil: 0, stunnedUntil: 0, healingUntil: 0,
     });
     this.entities.set("santa", {
       id: "santa", name: "Santa", kind: "npc", color: "#c33b36",
-      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HEALTH, immuneUntil: 0, stunnedUntil: 0, healingUntil: 0,
     });
     this.entities.set("gryla", {
       id: "gryla", name: "Gryla", kind: "npc", color: "#584438",
-      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HEALTH, immuneUntil: 0, stunnedUntil: 0, healingUntil: 0,
     });
     for (let i = 0; i < ITEM_TYPES.length; i++) {
       const [position] = cells.splice(Math.floor(this.random() * cells.length), 1);
@@ -111,7 +110,7 @@ export class Game {
     if (!cells.length) throw new Error("No open cell available for a player.");
     const { x, z } = cells[Math.floor(this.random() * cells.length)]!;
     this.slots.set(id, slot);
-    this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0 });
+    this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HEALTH, immuneUntil: 0, stunnedUntil: 0, healingUntil: 0 });
   }
 
   removePlayer(id: string, now = Date.now()): void {
@@ -171,6 +170,13 @@ export class Game {
     const player = this.entities.get(id);
     if (this.result || !player || player.kind !== "player" || player.battleId || this.giftOffers.has(id) || player.stunnedUntil > now) return;
     const held = this.heldItem(id);
+    if (held?.type === "eggnog" && player.health < MAX_HEALTH) {
+      player.health = MAX_HEALTH;
+      player.healingUntil = now + HEALING_ANIMATION_MS;
+      this.items.delete(held.id);
+      this.notices.push({ recipients: [id], text: "You drank the eggnog and restored your health!" });
+      return;
+    }
     if (held?.type === "key" && Math.hypot(this.safe.x - player.x, this.safe.z - player.z) <= PICKUP_DISTANCE) {
       player.candyCanes += 15;
       held.carrierId = null;
@@ -189,11 +195,11 @@ export class Game {
       item.carrierId = id;
       this.notices.push({
         recipients: [id],
-        text: held ? `You swapped items and picked up ${item.type}.` : `You picked up ${item.type}! You can carry one item.`,
+        text: `${held ? `You swapped items and picked up ${item.type}.` : `You picked up ${item.type}! You can carry one item.`}${item.type === "eggnog" ? " Press Interact again to drink it when injured." : ""}`,
       });
       return;
     }
-    this.notices.push({ recipients: [id], text: "No item nearby. Move closer to a colored square." });
+    this.notices.push({ recipients: [id], text: held?.type === "eggnog" ? "Your health is already full." : "No item nearby. Move closer to a colored square." });
   }
 
   throwItem(id: string, now: number, aim?: unknown): void {
@@ -247,7 +253,6 @@ export class Game {
     const choice = ACTIONS.find((candidate) => candidate === action);
     if (!choice) return "Invalid battle action.";
     const index = battle.first === id ? 0 : 1;
-    if (choice === "flee" && this.heldItem(index === 0 ? battle.second : battle.first)?.type === "eggnog") return "Your opponent's eggnog prevents fleeing.";
     if (battle.choices[index]) return "Your choice is already locked in.";
     battle.choices[index] = choice;
     if (index === 0) battle.firstReady = true;
@@ -494,8 +499,9 @@ export class Game {
     const position = cells[Math.floor(this.random() * cells.length)]!;
     entity.x = position.x;
     entity.z = position.z;
-    entity.health = MAX_HP;
+    entity.health = MAX_HEALTH;
     entity.stunnedUntil = 0;
+    entity.healingUntil = 0;
   }
 
   private retreat(entity: Entity, opponent: Entity, index: 0 | 1): void {

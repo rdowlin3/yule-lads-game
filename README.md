@@ -28,7 +28,7 @@ Players and NPCs start in random open locations each lobby.
 
 The characters do not interact with each other. After a gift is chosen or a battle ends, that NPC ignores the player for 30 seconds; each NPC and player has an independent cooldown. Players and the Yule Cat can collect candy canes; Santa and Gryla cannot. Only players and the Yule Cat appear in the standings. For server efficiency, NPC maze routes are recalculated at most once per second except when a target changes; sight and movement are checked each simulation tick.
 
-Colored square items appear in random open cells: five swords, five shields, five eggnogs, 25 snowballs, and one key. Move close and press **E** or **Interact** to pick one up. Each player carries one item; picking up another swaps it and drops the previous one. Defeat or disconnect drops the held item at the character's position.
+Colored square items appear in random open cells: five swords, five shields, five eggnogs, 25 snowballs, and one key. Move close and press **E** or **Interact** to pick one up. Each player carries one item; picking up another swaps it and drops the previous one, except that an injured player holding eggnog drinks it first. Defeat or disconnect drops the held item at the character's position.
 
 Aim with the mouse: your held item moves around your explorer to show the throw direction. Press **F** or **Throw** to throw it. Without a mouse, items follow your most recent movement direction. Swords, shields, eggnog, and the key travel up to three spaces, stopping at walls, and land for someone to pick up. They do not affect characters they pass.
 
@@ -36,7 +36,7 @@ Aim with the mouse: your held item moves around your explorer to show the throw 
 | --- | --- | --- |
 | Sword | Red | Adds 10 percentage points to attack hit chances. |
 | Shield | Blue | Subtracts 10 percentage points from incoming attack hit chances. |
-| Eggnog | Gold | Prevents the opponent from choosing Flee. |
+| Eggnog | Gold | Press **E** or **Interact** while holding it outside battle to drink it and restore full health. It is consumed; at full health it is kept and can be swapped or thrown instead. |
 | Key | Purple | Interact near the gray safe to earn 15 bonus candy canes. The key and safe then move to new random open cells. |
 | Snowball | White | Travels straight until it hits a wall or another character, stunning that character for three seconds. Throwing consumes it and a replacement spawns in a random open cell. |
 

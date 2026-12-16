@@ -38,7 +38,7 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
 .dpad button:active, .interact:active { background: #b77552; }
 .up { grid-area: 1 / 2; } .left { grid-area: 2 / 1; } .down { grid-area: 2 / 2; } .right { grid-area: 2 / 3; }
 .interact { border-radius: 30px; padding: 14px 18px; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
-.interact span { margin-left: 7px; color: #d7e5df; }
+.interact .shortcut { margin-left: 7px; color: #d7e5df; }
 .battle { position: absolute; z-index: 1; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(360px, 90vw); max-height: 85dvh; overflow-y: auto; background: #fafbf3; border: 1px solid #fff; box-shadow: 0 15px 70px #163a3066; border-radius: 8px; text-align: center; padding: 20px; }
 [hidden] { display: none !important; }
 .overlay { position: absolute; z-index: 4; inset: 0; display: grid; place-items: center; padding: 20px; background: #203d35b8; }

@@ -19,7 +19,7 @@
         <ul class="item-descriptions">
           <li>Red sword: increases attack hit chance.</li>
           <li>Blue shield: reduces incoming attack hit chance.</li>
-          <li>Gold eggnog: prevents opponents from fleeing.</li>
+          <li>Gold eggnog: drink it to restore full health.</li>
           <li>Purple key: opens the gray safe for 15 candy canes.</li>
           <li>White snowball: stuns a character it hits.</li>
         </ul>
@@ -84,7 +84,6 @@
           </div>
         </div>
         <p id="battle-log" aria-live="polite"></p>
-        <p id="flee-hint"></p>
         <div class="battle-actions">
           <button type="button" data-action="attack">Attack</button>
           <button type="button" data-action="defend">Defend</button>
@@ -120,7 +119,7 @@
           <button type="button" class="right" data-x="1" data-z="0" aria-label="Move right">▶</button>
         </div>
         <div class="item-controls">
-          <button id="interact" class="interact" type="button">INTERACT <span>E</span></button>
+          <button id="interact" class="interact" type="button"><span id="interact-label">INTERACT</span> <span class="shortcut">E</span></button>
           <button id="throw" class="interact" type="button" disabled>THROW <span>F</span></button>
         </div>
       </div>

@@ -11,7 +11,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
-import { ITEM_COLORS, MAZE } from "../shared/world.ts";
+import { HEALING_ANIMATION_MS, ITEM_COLORS, MAX_HEALTH, MAZE } from "../shared/world.ts";
 import type { Battle, BattleAction, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
 import { createCamera, followPlayer, panOverview, pointerDirection, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
@@ -75,6 +75,24 @@ safeMesh.material = safeMaterial;
 const snowballMaterial = material("snowball-projectile", "#ffffff");
 const candyRed = material("candy-red", "#c7484b");
 const candyWhite = material("candy-white", "#fff9ec");
+const healingTexture = new DynamicTexture("healing", { width: 256, height: 128 }, scene, false);
+healingTexture.hasAlpha = true;
+const healingContext = healingTexture.getContext();
+healingContext.font = 'bold 82px "Segoe UI Symbol", sans-serif';
+healingContext.lineJoin = "round";
+healingContext.lineWidth = 9;
+healingContext.strokeStyle = "#174f3a";
+const healingTextX = (256 - healingContext.measureText("+♥").width) / 2;
+healingContext.strokeText("+♥", healingTextX, 99);
+healingContext.fillStyle = "#b5ffbd";
+healingContext.fillText("+♥", healingTextX, 99);
+healingTexture.update();
+const healingMaterial = new StandardMaterial("healing", scene);
+healingMaterial.diffuseTexture = healingTexture;
+healingMaterial.useAlphaFromDiffuseTexture = true;
+healingMaterial.emissiveColor = Color3.White();
+healingMaterial.disableLighting = true;
+healingMaterial.backFaceCulling = false;
 const ground = MeshBuilder.CreateGround("ground", { width: MAZE[0].length, height: MAZE.length }, scene);
 ground.position = new Vector3(MAZE[0].length / 2, -0.02, MAZE.length / 2);
 ground.material = floorMaterial;
@@ -106,6 +124,8 @@ type Avatar = {
   labelTexture: DynamicTexture;
   battleIndicator: ReturnType<typeof MeshBuilder.CreatePlane>;
   battleIndicatorTexture: DynamicTexture;
+  healingIndicator: ReturnType<typeof MeshBuilder.CreatePlane>;
+  healingEndsAt: number;
   target: Vector3;
   motion: AvatarMotion | null;
 };
@@ -138,6 +158,7 @@ const touches = new Map<number, { x: number; z: number }>();
 const ATTACK_ANIMATION_MS = 480;
 const FLEE_ANIMATION_MS = 750;
 const CANDY_TRANSFER_ANIMATION_MS = 700;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 function showNotice(text: string): void {
   notice.hidden = false;
@@ -236,6 +257,7 @@ function updateSnapshot(snapshot: Snapshot): void {
       avatar.battleIndicator.material?.dispose();
       avatar.battleIndicatorTexture.dispose();
       avatar.battleIndicator.dispose();
+      avatar.healingIndicator.dispose();
       avatar.mesh.dispose();
       avatars.delete(id);
     }
@@ -304,14 +326,20 @@ function updateSnapshot(snapshot: Snapshot): void {
       battleIndicator.position.set(0, 1.24, 0);
       battleIndicator.material = battleIndicatorMaterial;
       battleIndicator.isVisible = false;
+      const healingIndicator = MeshBuilder.CreatePlane(`healing-${entity.id}`, { width: 0.8, height: 0.4 }, scene);
+      healingIndicator.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      healingIndicator.parent = mesh;
+      healingIndicator.material = healingMaterial;
+      healingIndicator.isVisible = false;
       avatar = {
-        mesh, label, labelTexture, battleIndicator, battleIndicatorTexture,
+        mesh, label, labelTexture, battleIndicator, battleIndicatorTexture, healingIndicator, healingEndsAt: 0,
         target: mesh.position.clone(), motion: null,
       };
       avatars.set(entity.id, avatar);
     }
     avatar.target.set(entity.x, 0.4, entity.z);
     avatar.battleIndicator.isVisible = role === "admin" && entity.battleId !== null;
+    avatar.healingEndsAt = performance.now() + Math.max(0, entity.healingUntil - snapshot.serverTime);
   }
   const presentItems = new Set(snapshot.items.map((item) => item.id));
   for (const [id, mesh] of itemMeshes) {
@@ -368,6 +396,7 @@ function updateSnapshot(snapshot: Snapshot): void {
   animateBattleResults(snapshot.battles, previousTargets);
   const self = snapshot.entities.find((entity) => entity.id === room?.sessionId);
   const held = snapshot.items.find((item) => item.carrierId === self?.id);
+  element("#interact-label").textContent = held?.type === "eggnog" && self && self.health < MAX_HEALTH ? "DRINK" : "INTERACT";
   element("#your-score").textContent = self ? `You: ${self.candyCanes}` : "";
   element("#your-health").textContent = self ? `Health: ${"♥".repeat(self.health)}` : "";
   element("#your-item").textContent = self ? `Item: ${held?.type ?? "none"}` : "";
@@ -494,7 +523,6 @@ function updateBattle(): void {
   if (!battle || !self || latest.result) return;
   const opponentId = battle.first === self.id ? battle.second : battle.first;
   const opponent = latest.entities.find((entity) => entity.id === opponentId);
-  const fleeBlocked = latest.items.some((item) => item.carrierId === opponentId && item.type === "eggnog");
   const myHp = battle.first === self.id ? battle.firstHp : battle.secondHp;
   const theirHp = battle.first === self.id ? battle.secondHp : battle.firstHp;
   element("#battle-title").textContent = `You vs. ${opponent?.name ?? "opponent"}`;
@@ -508,10 +536,9 @@ function updateBattle(): void {
     : battle.phase === "rolling" ? "Rolling..." : `Round ${battle.round} result`;
   updateRoll(battle);
   element("#battle-log").textContent = battle.log;
-  element("#flee-hint").textContent = fleeBlocked ? "Opponent's eggnog prevents fleeing." : "";
   battleButtons.forEach((button) => {
     button.disabled = battle.phase !== "choosing" || ready || pending || seconds === 0 ||
-      self.stunnedUntil > latest.serverTime || (button.dataset.action === "flee" && fleeBlocked);
+      self.stunnedUntil > latest.serverTime;
   });
 }
 
@@ -670,6 +697,13 @@ resize();
 engine.runRenderLoop(() => {
   const now = performance.now();
   for (const avatar of avatars.values()) {
+    const remaining = avatar.healingEndsAt - now;
+    avatar.healingIndicator.isVisible = remaining > 0;
+    if (remaining > 0) {
+      const progress = 1 - Math.min(1, remaining / HEALING_ANIMATION_MS);
+      avatar.healingIndicator.position.set(0.65, 0.45 + (reducedMotion.matches ? 0.3 : progress * 0.65), 0);
+      avatar.healingIndicator.scaling.setAll(reducedMotion.matches ? 1 : 0.8 + 0.2 * Math.sin(Math.PI * progress));
+    }
     const motion = avatar.motion;
     if (!motion) {
       avatar.mesh.position = Vector3.Lerp(avatar.mesh.position, avatar.target, 0.2);

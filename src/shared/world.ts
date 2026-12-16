@@ -62,6 +62,7 @@ export const MAZE = [
 ] as const;
 
 export const PLAYER_COLORS = ["#d9825f", "#d9b560", "#4e8d70", "#5289c2"] as const;
+export const MAX_HEALTH = 3;
 export type PlayerColor = typeof PLAYER_COLORS[number];
 export type SessionRole = "unjoined" | "admin" | "player" | "waiting";
 export type GamePhase = "lobby" | "running" | "finished";
@@ -78,7 +79,10 @@ export type Entity = {
   health: number;
   immuneUntil: number;
   stunnedUntil: number;
+  healingUntil: number;
 };
+
+export const HEALING_ANIMATION_MS = 1200;
 
 export type BattleAction = "attack" | "defend" | "steal" | "flee";
 
