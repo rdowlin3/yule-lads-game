@@ -9,7 +9,7 @@ test("Santa follows a continuous patrol through all four corners and repeats it"
   const game = new Game(() => 0);
   const santa = game.entities.get("santa")!;
   const entities = new Map([[santa.id, santa]]);
-  const controller = new NpcController(() => 0);
+  const controller = new NpcController();
   const corners = new Set<string>();
   const cells = new Set<string>();
   let completedLoop = false;
@@ -39,7 +39,7 @@ test("Santa interrupts his patrol to chase and then resumes his next checkpoint"
   const santa = game.entities.get("santa")!;
   const player = game.entities.get("a")!;
   const entities = new Map([[santa.id, santa]]);
-  const controller = new NpcController(() => 0);
+  const controller = new NpcController();
   let tick = 0;
   while (Math.hypot(santa.x - 31.5, santa.z - 5.5) > 0.001 && tick < 1000) {
     controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, tick++ * 100);
@@ -61,6 +61,47 @@ test("Santa interrupts his patrol to chase and then resumes his next checkpoint"
   assert.ok(tick < limit, "Santa resumes toward his next checkpoint");
 });
 
+test("Gryla patrols a repeating loop, then resumes her checkpoint after a chase", () => {
+  const game = new Game(() => 0.5);
+  game.addPlayer("a");
+  const gryla = game.entities.get("gryla")!;
+  const player = game.entities.get("a")!;
+  Object.assign(gryla, { x: 9.5, z: 7.5 });
+  const entities = new Map([[gryla.id, gryla]]);
+  const controller = new NpcController();
+  const checkpoints = [
+    { x: 7.5, z: 49.5 }, { x: 52.5, z: 51.5 },
+    { x: 53.5, z: 22.5 }, { x: 9.5, z: 7.5 },
+    { x: 7.5, z: 49.5 },
+  ];
+  let next = 0;
+  for (let tick = 0; tick < 6000 && next < checkpoints.length; tick++) {
+    controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, tick * 100);
+    assert.ok(canOccupy(gryla.x, gryla.z));
+    if (Math.hypot(gryla.x - checkpoints[next]!.x, gryla.z - checkpoints[next]!.z) < 0.001) next++;
+  }
+  assert.equal(next, checkpoints.length, "Gryla completes and repeats her loop");
+
+  controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, 600_000);
+  const direction = [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]
+    .find(([dx, dz]) => canOccupy(gryla.x + dx!, gryla.z + dz!))!;
+  Object.assign(player, { x: gryla.x + direction[0]!, z: gryla.z + direction[1]! });
+  entities.set(player.id, player);
+  const before = Math.hypot(gryla.x - player.x, gryla.z - player.z);
+  controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, 600_100);
+  assert.ok(Math.hypot(gryla.x - player.x, gryla.z - player.z) < before);
+  entities.delete(player.id);
+  let reached = false;
+  for (let tick = 0; tick < 1500; tick++) {
+    controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, 600_200 + tick * 100);
+    if (Math.hypot(gryla.x - 28.5, gryla.z - 53.5) < 0.001) {
+      reached = true;
+      break;
+    }
+  }
+  assert.ok(reached, "Gryla returns to the interrupted checkpoint");
+});
+
 test("NPCs chase with the requested speeds and the cat abandons a player behind a wall", () => {
   const game = new Game(() => 0);
   game.addPlayer("a");
@@ -68,7 +109,7 @@ test("NPCs chase with the requested speeds and the cat abandons a player behind 
   const cat = game.entities.get("npc")!;
   const santa = game.entities.get("santa")!;
   const gryla = game.entities.get("gryla")!;
-  const controller = new NpcController(() => 0);
+  const controller = new NpcController();
   Object.assign(cat, { x: 1.5, z: 1.5 });
   Object.assign(santa, { x: 1.5, z: 1.5 });
   Object.assign(gryla, { x: 1.5, z: 1.5 });
@@ -97,7 +138,7 @@ test("Gryla acquires within 30 blocks and switches to a closer player", () => {
   Object.assign(gryla, { x: 5.5, z: 1.5 });
   Object.assign(a, { x: 10.5, z: 1.5 });
   Object.assign(b, { x: 15.5, z: 1.5 });
-  const controller = new NpcController(() => 0);
+  const controller = new NpcController();
   controller.update(game.entities, game.candyCanes, new Set(), new Map(), 0.1, 1000);
   assert.ok(gryla.x > 5.5);
   Object.assign(b, { x: 3.5, z: 1.5 });
@@ -117,7 +158,7 @@ test("the cat acquires only visible players within 15 blocks", () => {
   const cat = game.entities.get("npc")!;
   const entities = new Map([[cat.id, cat], [player.id, player]]);
   const candy = new Map([["cane", { id: "cane", x: 1.5, z: 3.5 }]]);
-  const controller = new NpcController(() => 0);
+  const controller = new NpcController();
   Object.assign(cat, { x: 1.5, z: 1.5 });
   Object.assign(player, { x: 17.5, z: 1.5 });
   controller.update(entities, candy, new Set(), new Map(), 0.1, 1000);
@@ -135,10 +176,9 @@ test("Gryla does not acquire a player outside 30 blocks", () => {
   const gryla = game.entities.get("gryla")!;
   Object.assign(gryla, { x: 1.5, z: 1.5 });
   Object.assign(player, { x: 40.5, z: 1.5 });
-  const controller = new NpcController(() => 0.9);
+  const controller = new NpcController();
   controller.update(new Map([[gryla.id, gryla], [player.id, player]]), game.candyCanes, new Set(), new Map(), 0.1, 1000);
-  assert.equal(gryla.x, 1.5);
-  assert.ok(gryla.z > 1.5, "Gryla wanders rather than following the distant player");
+  assert.ok(gryla.x > 1.5, "Gryla follows her patrol rather than acquiring the distant player");
 });
 
 test("Gryla navigates around walls and snowballs stop her for three seconds", () => {
@@ -146,7 +186,7 @@ test("Gryla navigates around walls and snowballs stop her for three seconds", ()
   game.addPlayer("a");
   const player = game.entities.get("a")!;
   const gryla = game.entities.get("gryla")!;
-  const controller = new NpcController(() => 0);
+  const controller = new NpcController();
   const entities = new Map([[gryla.id, gryla], [player.id, player]]);
   Object.assign(gryla, { x: 2.5, z: 2.5 });
   Object.assign(player, { x: 4.5, z: 3.5 });
@@ -184,6 +224,7 @@ test("NPC battle choices use the specified probability boundaries", () => {
   ] as const) {
     const game = new Game(() => roll);
     game.addPlayer("a");
+    Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
     Object.assign(game.entities.get(id)!, { x: 1.9, z: 1.5 });
     game.update(0, 1000);
     const battle = [...game.battles.values()][0]!;
@@ -197,6 +238,9 @@ test("Santa offers a private choice with a per-player cooldown and moves existin
   game.addPlayer("a");
   const player = game.entities.get("a")!;
   const santa = game.entities.get("santa")!;
+  Object.assign(player, { x: 1.5, z: 1.5 });
+  Object.assign(game.entities.get("npc")!, { x: 7.5, z: 7.5 });
+  Object.assign(game.entities.get("gryla")!, { x: 15.5, z: 7.5 });
   Object.assign(santa, { x: 1.9, z: 1.5 });
   const sword = [...game.items.values()].find((item) => item.type === "sword")!;
   const shield = [...game.items.values()].find((item) => item.type === "shield")!;
@@ -240,7 +284,7 @@ test("NPCs drop a cooled-down target but can pursue another player", () => {
     Object.assign(a, { x: 8.5, z: 1.5 });
     Object.assign(b, { x: 1.5, z: 1.5 });
     const entities = new Map([[id, npc], ["a", a], ["b", b]]);
-    const controller = new NpcController(() => 0);
+    const controller = new NpcController();
     const cooldowns = new Map<string, Map<string, number>>();
     controller.update(entities, game.candyCanes, new Set(), cooldowns, 0.1, 1000);
     assert.ok(npc.x > 5.5, `${id} initially pursues a`);
@@ -261,6 +305,7 @@ test("NPC battle cooldown lasts 30 seconds from battle end and blocks collisions
     game.addPlayer("a");
     const player = game.entities.get("a")!;
     const npc = game.entities.get(id)!;
+    Object.assign(player, { x: 1.5, z: 1.5 });
     Object.assign(npc, { x: 1.9, z: 1.5 });
     game.update(0, 1000);
     assert.equal(game.chooseAction("a", "flee", 1, 1001), undefined);
@@ -287,6 +332,9 @@ test("NPC cooldowns are independent for each NPC and player", () => {
   const b = game.entities.get("b")!;
   const santa = game.entities.get("santa")!;
   const cat = game.entities.get("npc")!;
+  Object.assign(a, { x: 1.5, z: 1.5 });
+  Object.assign(cat, { x: 7.5, z: 7.5 });
+  Object.assign(game.entities.get("gryla")!, { x: 15.5, z: 7.5 });
   Object.assign(b, { x: 10.5, z: 1.5 });
   Object.assign(santa, { x: 1.9, z: 1.5 });
   game.update(0, 1000);
@@ -372,7 +420,8 @@ test("collisions start exclusive battles with simultaneous private choices and i
   game.addPlayer("a");
   game.addPlayer("b");
   game.addPlayer("c");
-  game.entities.get("b")!.x = 1.9;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(game.entities.get("b")!, { x: 1.9, z: 1.5 });
   game.entities.get("c")!.x = 2.1;
   game.entities.get("c")!.z = 1.5;
   game.update(0, 1000);
@@ -431,6 +480,7 @@ test("NPC collisions start a battle and disconnect grants immunity to the surviv
   game.addPlayer("a");
   const player = game.entities.get("a")!;
   const npc = game.entities.get("npc")!;
+  Object.assign(player, { x: 1.5, z: 1.5 });
   npc.x = 1.9;
   npc.z = 1.5;
   game.update(0, 1000);
@@ -450,7 +500,8 @@ test("turns expire after 30 seconds and a steal takes only available candy", () 
   game.addPlayer("b");
   const a = game.entities.get("a")!;
   const b = game.entities.get("b")!;
-  b.x = 1.9;
+  Object.assign(a, { x: 1.5, z: 1.5 });
+  Object.assign(b, { x: 1.9, z: 1.5 });
   a.candyCanes = 2;
   game.update(0, 1000);
   const battle = [...game.battles.values()][0]!;
@@ -499,7 +550,8 @@ test("a failed attack transfers chance to the opponent for the next turn only", 
   const game = new Game(() => roll);
   game.addPlayer("a");
   game.addPlayer("b");
-  game.entities.get("b")!.x = 1.9;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(game.entities.get("b")!, { x: 1.9, z: 1.5 });
   game.update(0, 1000);
   const battle = [...game.battles.values()][0]!;
   game.chooseAction("a", "attack", 1, 1001);
@@ -532,7 +584,8 @@ test("defeated characters drop half their candy nearby and respawn with health a
   game.addPlayer("b");
   const a = game.entities.get("a")!;
   const b = game.entities.get("b")!;
-  b.x = 1.9;
+  Object.assign(a, { x: 1.5, z: 1.5 });
+  Object.assign(b, { x: 1.9, z: 1.5 });
   b.health = 1;
   b.candyCanes = 5;
   game.update(0, 1000);
@@ -569,7 +622,8 @@ test("a defeat drops candy before another character can finish the maze", () => 
   game.addPlayer("c");
   const b = game.entities.get("b")!;
   const c = game.entities.get("c")!;
-  b.x = 1.9;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(b, { x: 1.9, z: 1.5 });
   b.health = 1;
   b.candyCanes = 2;
   c.x = 6.5;
@@ -657,9 +711,48 @@ test("items spawn in distinct open cells away from player and NPC spawns", () =>
   for (const item of items) {
     assert.ok(canOccupy(item.x, item.z));
     assert.equal(item.carrierId, null);
-    assert.ok(![[1.5, 1.5], [2.5, 1.5], [1.5, 2.5], [2.5, 2.5], [7.5, 7.5]]
-      .some(([x, z]) => item.x === x && item.z === z));
+    assert.ok([...game.entities.values()].every((entity) => item.x !== entity.x || item.z !== entity.z));
   }
+});
+
+test("players and NPCs start at random open, unoccupied locations", () => {
+  const games = [new Game(() => 0), new Game(() => 0.999)];
+  for (const game of games) {
+    for (const id of ["a", "b", "c", "d"]) game.addPlayer(id);
+    const entities = [...game.entities.values()];
+    const occupied = new Set([
+      `${game.safe.x},${game.safe.z}`,
+      ...[...game.items.values()].map(({ x, z }) => `${x},${z}`),
+      ...[...game.candyCanes.values()].map(({ x, z }) => `${x},${z}`),
+    ]);
+    assert.equal(new Set(entities.map(({ x, z }) => `${x},${z}`)).size, entities.length);
+    for (const entity of entities) {
+      assert.ok(canOccupy(entity.x, entity.z));
+      assert.ok(!occupied.has(`${entity.x},${entity.z}`));
+      if (entity.kind === "player") {
+        assert.ok(entities.every((other) => other === entity || Math.hypot(other.x - entity.x, other.z - entity.z) > 1));
+      }
+    }
+    assert.throws(() => game.addPlayer("extra"), /full/);
+  }
+  for (const id of ["npc", "santa", "gryla", "a", "b", "c", "d"]) {
+    assert.notDeepEqual(
+      { x: games[0]!.entities.get(id)!.x, z: games[0]!.entities.get(id)!.z },
+      { x: games[1]!.entities.get(id)!.x, z: games[1]!.entities.get(id)!.z },
+    );
+  }
+});
+
+test("a joining player avoids cells containing dropped collectibles", () => {
+  const game = new Game(() => 0);
+  Object.assign(game.entities.get("npc")!, { x: 7.5, z: 7.5 });
+  Object.assign(game.entities.get("santa")!, { x: 9.5, z: 7.5 });
+  Object.assign(game.entities.get("gryla")!, { x: 15.5, z: 7.5 });
+  game.items.clear();
+  game.candyCanes.clear();
+  game.candyCanes.set("dropped", { id: "dropped", x: 1.7, z: 1.5 });
+  game.addPlayer("a");
+  assert.notEqual(Math.floor(game.entities.get("a")!.x), 1);
 });
 
 test("candy canes spawn in distinct open cells without overlapping items or spawns", () => {
@@ -671,8 +764,7 @@ test("candy canes spawn in distinct open cells without overlapping items or spaw
   for (const cane of canes) {
     assert.ok(canOccupy(cane.x, cane.z));
     assert.ok(!itemCells.has(`${cane.x},${cane.z}`));
-    assert.ok(![[1.5, 1.5], [2.5, 1.5], [1.5, 2.5], [2.5, 2.5], [7.5, 7.5]]
-      .some(([x, z]) => cane.x === x && cane.z === z));
+    assert.ok([...game.entities.values()].every((entity) => cane.x !== entity.x || cane.z !== entity.z));
   }
 });
 
@@ -680,6 +772,8 @@ test("candy canes are collected once, independently of held items, and ties shar
   const game = new Game();
   game.addPlayer("a");
   game.addPlayer("b");
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(game.entities.get("b")!, { x: 2.5, z: 1.5 });
   game.items.clear();
   game.items.set("item", { id: "item", type: "sword", x: 1.5, z: 1.5, carrierId: null, inFlight: false });
   game.interact("a");
@@ -732,7 +826,9 @@ test("NPC collection can end a round and cancel active battles", () => {
   const game = new Game();
   game.addPlayer("a");
   game.addPlayer("b");
-  game.entities.get("b")!.x = 1.9;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(game.entities.get("b")!, { x: 1.9, z: 1.5 });
+  Object.assign(game.entities.get("npc")!, { x: 7.5, z: 7.5 });
   game.update(0, 0);
   assert.equal(game.battles.size, 1);
   game.candyCanes.clear();
@@ -750,7 +846,8 @@ test("characters in battle cannot collect until the battle ends", () => {
   const game = new Game();
   game.addPlayer("a");
   game.addPlayer("b");
-  game.entities.get("b")!.x = 1.9;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(game.entities.get("b")!, { x: 1.9, z: 1.5 });
   game.update(0, 0);
   game.candyCanes.clear();
   game.candyCanes.set("cane", { id: "cane", x: 1.5, z: 1.5 });
@@ -866,7 +963,8 @@ test("defeated players drop their carried item at the battle location", () => {
   game.addPlayer("a");
   game.addPlayer("b");
   const b = game.entities.get("b")!;
-  b.x = 1.9;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(b, { x: 1.9, z: 1.5 });
   b.health = 1;
   const key = [...game.items.values()].find((item) => item.type === "key")!;
   key.carrierId = "b";
@@ -885,7 +983,8 @@ test("large safe-bonus scores can be dropped even when there are fewer open cell
   game.addPlayer("a");
   game.addPlayer("b");
   const b = game.entities.get("b")!;
-  b.x = 1.9;
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(b, { x: 1.9, z: 1.5 });
   b.health = 1;
   b.candyCanes = 6000;
   game.update(0, 1000);
@@ -900,6 +999,7 @@ test("large safe-bonus scores can be dropped even when there are fewer open cell
 test("eggnog blocks opponent flee choices, including the NPC's automatic choice", () => {
   const game = new Game(() => 0.99);
   game.addPlayer("a");
+  Object.assign(game.entities.get("a")!, { x: 1.5, z: 1.5 });
   const npc = game.entities.get("npc")!;
   [...game.items.values()].find((item) => item.type === "eggnog")!.carrierId = "a";
   npc.x = 1.9;
@@ -913,11 +1013,46 @@ test("eggnog blocks opponent flee choices, including the NPC's automatic choice"
   const other = new Game(() => 0);
   other.addPlayer("a");
   other.addPlayer("b");
-  other.entities.get("b")!.x = 1.9;
+  Object.assign(other.entities.get("npc")!, { x: 7.5, z: 7.5 });
+  Object.assign(other.entities.get("santa")!, { x: 9.5, z: 7.5 });
+  Object.assign(other.entities.get("gryla")!, { x: 15.5, z: 7.5 });
+  Object.assign(other.entities.get("a")!, { x: 1.5, z: 1.5 });
+  Object.assign(other.entities.get("b")!, { x: 1.9, z: 1.5 });
   [...other.items.values()].find((item) => item.type === "eggnog")!.carrierId = "b";
   other.update(0, 1000);
   assert.match(other.chooseAction("a", "flee", 1, 1001)!, /eggnog/);
   assert.equal(other.chooseAction("a", "attack", 1, 1001), undefined);
+});
+
+test("aimed throws use the supplied direction and reject invalid directions", () => {
+  for (const type of ["snowball", "sword"] as const) {
+    const game = new Game(() => 0.5);
+    game.addPlayer("a");
+    const player = game.entities.get("a")!;
+    player.x = 4.5; player.z = 1.5;
+    const item = [...game.items.values()].find((candidate) => candidate.type === type)!;
+    item.carrierId = "a";
+    if (type === "sword") {
+      game.setInput("a", { x: 1, z: 0 }, 0);
+      game.setInput("a", { x: 0, z: 0 }, 0);
+    }
+    for (const invalid of [{ x: 0, z: 0 }, { x: Infinity, z: 1 }, { x: "1", z: 0 }]) {
+      game.throwItem("a", 0, invalid);
+      assert.equal(item.carrierId, "a");
+      assert.match(game.takeNotices().at(-1)!.text, /Invalid throw direction/);
+    }
+    game.throwItem("a", 0, { x: 0, z: 5 });
+    assert.equal(item.carrierId, null);
+    if (type === "snowball") {
+      const projectile = [...game.projectiles.values()][0]!;
+      assert.equal(projectile.dx, 0);
+      assert.equal(projectile.dz, 1);
+    } else {
+      game.update(0.1, 100);
+      assert.equal(item.x, player.x);
+      assert.ok(item.z > player.z);
+    }
+  }
 });
 
 test("snowballs travel, stun for three seconds, and are replaced; walls stop them", () => {

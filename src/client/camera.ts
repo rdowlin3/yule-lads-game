@@ -1,5 +1,6 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
+import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
 import type { Scene } from "@babylonjs/core/scene.js";
 import { MAZE } from "../shared/world.ts";
 
@@ -45,4 +46,17 @@ export function panOverview(camera: ArcRotateCamera, deltaX: number, deltaY: num
 export function followPlayer(camera: ArcRotateCamera, position: Vector3): void {
   const target = Vector3.Lerp(camera.target, new Vector3(position.x, 0, position.z), 0.08);
   camera.setTarget(target, false, false, true);
+}
+
+export function pointerDirection(
+  camera: ArcRotateCamera, position: Vector3, x: number, y: number, width: number, height: number,
+): { x: number; z: number } | null {
+  if (width <= 0 || height <= 0) return null;
+  const transform = camera.getViewMatrix().multiply(camera.getProjectionMatrix());
+  const projected = Vector3.Project(position, Matrix.Identity(), transform, new Viewport(0, 0, width, height));
+  const dx = (x - projected.x) * (camera.orthoRight! - camera.orthoLeft!) / width;
+  const dz = (y - projected.y) * (camera.orthoTop! - camera.orthoBottom!) / (height * Math.cos(camera.beta));
+  const length = Math.hypot(dx, dz);
+  if (length < 0.001 || !Number.isFinite(length)) return null;
+  return { x: dx / length, z: dz / length };
 }

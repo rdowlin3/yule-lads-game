@@ -4,7 +4,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
 import { Scene } from "@babylonjs/core/scene.js";
-import { createCamera, followPlayer, panOverview, resizeCamera, showOverview } from "./camera.ts";
+import { createCamera, followPlayer, panOverview, pointerDirection, resizeCamera, showOverview } from "./camera.ts";
 import { MAZE } from "../shared/world.ts";
 
 test("camera follows without rotating and world directions match screen directions", () => {
@@ -31,6 +31,30 @@ test("camera follows without rotating and world directions match screen directio
   const up = project(camera.target.add(new Vector3(0, 0, -1)));
   assert.ok(right.x > center.x && Math.abs(right.y - center.y) < 0.01);
   assert.ok(up.y < center.y && Math.abs(up.x - center.x) < 0.01);
+  engine.dispose();
+});
+
+test("mouse aim follows projected world directions with an offset camera and varied viewport sizes", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  scene.useRightHandedSystem = true;
+  const camera = createCamera(scene);
+  camera.setTarget(new Vector3(5, 0, 7), false, false, true);
+  const player = new Vector3(5.5, 0.45, 6.7);
+  for (const [width, height] of [[800, 800], [1200, 600], [400, 900]] as const) {
+    resizeCamera(camera, width / height);
+    const transform = camera.getViewMatrix(true).multiply(camera.getProjectionMatrix(true));
+    const project = (point: Vector3) => Vector3.Project(point, Matrix.Identity(), transform, new Viewport(0, 0, width, height));
+    for (const [x, z] of [[1, 0], [0, -1], [-1, 1]] as const) {
+      const pointer = project(player.add(new Vector3(x, 0, z)));
+      const direction = pointerDirection(camera, player, pointer.x, pointer.y, width, height)!;
+      const length = Math.hypot(x, z);
+      assert.ok(Math.abs(direction.x - x / length) < 1e-5, JSON.stringify({ width, height, x, z, direction }));
+      assert.ok(Math.abs(direction.z - z / length) < 1e-5, JSON.stringify({ width, height, x, z, direction }));
+    }
+    const center = project(player);
+    assert.equal(pointerDirection(camera, player, center.x, center.y, width, height), null);
+  }
   engine.dispose();
 });
 

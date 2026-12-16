@@ -18,18 +18,19 @@ On Windows, Vite keeps its dependency cache under `%LOCALAPPDATA%\yule-lads-game
 Enter the exact name **Gryla** to join as an admin. Admins have a zoomed-out view, no character, and can start the game once at least one player has joined. Players wait in the maze until an admin starts the round. Anyone joining during a round waits for the next lobby.
 
 Move with **WASD** or arrow keys. On touchscreens use the directional buttons. Explorers have their chosen colors; Santa is red, Gryla is brown, and the Yule Cat is purple.
+Players and NPCs start in random open locations each lobby.
 
 ## Maze characters
 
 - **Yule Cat** seeks candy canes. It chases a visible player within 15 blocks at 105% of player speed, but resumes collecting when the player is out of sight or range. In battle it chooses Steal 60% of the time and Attack 40%.
 - **Santa** patrols a fixed loop across the maze until he sees a player, then follows at 90% of player speed, including around corners. After the chase, he resumes toward his next patrol checkpoint. On collision he offers that player five bonus candy canes or an available item from the maze. Choosing an item drops any held item; items held by other players or in flight are unavailable. A player can receive another gift on a new encounter after a 30-second cooldown. The player cannot move or interact while choosing.
-- **Gryla** wanders until a player comes within 30 blocks, then pursues at 105% of player speed, even around corners or beyond 30 blocks. She switches targets if another player is closer. Snowballs stun her for three seconds. In battle she chooses Attack 70% of the time and Defend 30%.
+- **Gryla** patrols a fixed loop until a player comes within 30 blocks, then pursues at 105% of player speed, even around corners or beyond 30 blocks. She switches targets if another player is closer and resumes her next patrol checkpoint after the chase. Snowballs stun her for three seconds. In battle she chooses Attack 70% of the time and Defend 30%.
 
 The characters do not interact with each other. After a gift is chosen or a battle ends, that NPC ignores the player for 30 seconds; each NPC and player has an independent cooldown. Players and the Yule Cat can collect candy canes; Santa and Gryla cannot. Only players and the Yule Cat appear in the standings. For server efficiency, NPC maze routes are recalculated at most once per second except when a target changes; sight and movement are checked each simulation tick.
 
 Colored square items appear in random open cells: five swords, five shields, five eggnogs, 25 snowballs, and one key. Move close and press **E** or **Interact** to pick one up. Each player carries one item; picking up another swaps it and drops the previous one. Defeat or disconnect drops the held item at the character's position.
 
-Press **F** or **Throw** to throw any held item in your most recent movement direction. Swords, shields, eggnog, and the key travel up to three spaces, stopping at walls, and land for someone to pick up. They do not affect characters they pass.
+Aim with the mouse: your held item moves around your explorer to show the throw direction. Press **F** or **Throw** to throw it. Without a mouse, items follow your most recent movement direction. Swords, shields, eggnog, and the key travel up to three spaces, stopping at walls, and land for someone to pick up. They do not affect characters they pass.
 
 | Item | Color | Effect |
 | --- | --- | --- |

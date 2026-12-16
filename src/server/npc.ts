@@ -2,7 +2,7 @@ import { canOccupy, MAZE } from "../shared/world.ts";
 import type { CandyCane, Entity } from "../shared/world.ts";
 
 type Point = { x: number; z: number };
-type Navigation = { targetId: string | null; path: Point[]; nextPlan: number };
+type Navigation = { targetId: string | null; path: Point[]; nextPlan: number; patrolIndex: number };
 const DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const SPEED = 2.6;
 const SANTA_PATROL: Point[] = [
@@ -11,6 +11,7 @@ const SANTA_PATROL: Point[] = [
   { x: 7.5, z: 49.5 }, { x: 10.5, z: 33.5 }, { x: 8.5, z: 19.5 },
   { x: 9.5, z: 7.5 },
 ];
+const GRYLA_PATROL = [...SANTA_PATROL].reverse();
 
 function clearLine(from: Point, to: Point, clearance: boolean): boolean {
   const distance = Math.hypot(to.x - from.x, to.z - from.z);
@@ -61,12 +62,6 @@ function route(from: Point, goals: Map<string, Point>): Point[] {
 
 export class NpcController {
   private readonly states = new Map<string, Navigation>();
-  private readonly random: () => number;
-  private santaPatrolIndex = 0;
-
-  constructor(random: () => number) {
-    this.random = random;
-  }
 
   update(entities: Map<string, Entity>, candy: Map<string, CandyCane>, offers: Set<string>, cooldowns: Map<string, Map<string, number>>, step: number, now: number): void {
     const players = [...entities.values()].filter((entity) => entity.kind === "player");
@@ -75,7 +70,7 @@ export class NpcController {
       if (!npc || npc.battleId || npc.stunnedUntil > now) continue;
       let state = this.states.get(id);
       if (!state) {
-        state = { targetId: null, path: [], nextPlan: 0 };
+        state = { targetId: null, path: [], nextPlan: 0, patrolIndex: 0 };
         this.states.set(id, state);
       }
       const onCooldown = (player: Entity) => now < (cooldowns.get(id)?.get(player.id) ?? 0);
@@ -109,10 +104,11 @@ export class NpcController {
         this.moveToward(npc, target, speed * step);
         continue;
       }
-      if (id === "santa" && !target && state.path.length === 0) {
-        const checkpoint = SANTA_PATROL[this.santaPatrolIndex]!;
+      const patrol = id === "santa" ? SANTA_PATROL : id === "gryla" ? GRYLA_PATROL : null;
+      if (patrol && !target && state.path.length === 0) {
+        const checkpoint = patrol[state.patrolIndex]!;
         if (Math.hypot(npc.x - checkpoint.x, npc.z - checkpoint.z) < 0.001) {
-          this.santaPatrolIndex = (this.santaPatrolIndex + 1) % SANTA_PATROL.length;
+          state.patrolIndex = (state.patrolIndex + 1) % patrol.length;
           state.nextPlan = 0;
         }
       }
@@ -121,18 +117,12 @@ export class NpcController {
         if (target) goals.set(`${Math.floor(target.x)},${Math.floor(target.z)}`, target);
         else if (id === "npc") {
           for (const cane of candy.values()) goals.set(`${Math.floor(cane.x)},${Math.floor(cane.z)}`, cane);
-        } else if (id === "santa") {
-          const checkpoint = SANTA_PATROL[this.santaPatrolIndex]!;
+        } else if (patrol) {
+          const checkpoint = patrol[state.patrolIndex]!;
           goals.set(`${Math.floor(checkpoint.x)},${Math.floor(checkpoint.z)}`, checkpoint);
-        } else {
-          const x = Math.floor(npc.x);
-          const z = Math.floor(npc.z);
-          const options = DIRECTIONS.filter(([dx, dz]) => MAZE[z + dz]?.[x + dx] === ".");
-          const direction = options[Math.floor(this.random() * options.length)];
-          if (direction) goals.set(`${x + direction[0]},${z + direction[1]}`, { x: x + direction[0] + 0.5, z: z + direction[1] + 0.5 });
         }
         state.path = route(npc, goals);
-        if (id === "santa" && state.path.length === 0) throw new Error("Santa cannot reach his destination.");
+        if (patrol && state.path.length === 0) throw new Error(`${npc.name} cannot reach the destination.`);
         state.nextPlan = now + 1000;
       }
       let remaining = speed * step;

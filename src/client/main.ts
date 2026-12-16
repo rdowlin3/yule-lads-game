@@ -13,7 +13,7 @@ import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
 import { ITEM_COLORS, MAZE } from "../shared/world.ts";
 import type { Battle, BattleAction, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
-import { createCamera, followPlayer, panOverview, resizeCamera, showOverview } from "./camera.ts";
+import { createCamera, followPlayer, panOverview, pointerDirection, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
 
 function element<T extends HTMLElement>(selector: string): T {
@@ -130,6 +130,9 @@ let giftAvailable = false;
 let giftPending = false;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 let panPointer: { id: number; x: number; y: number } | null = null;
+let mousePosition: { x: number; y: number } | null = null;
+let movementDirection: { x: number; z: number } | null = null;
+let mouseDirection: { x: number; z: number } | null = null;
 const keys = new Set<string>();
 const touches = new Map<number, { x: number; z: number }>();
 const ATTACK_ANIMATION_MS = 480;
@@ -404,6 +407,7 @@ function updateRoom(snapshot: RoomSnapshot): void {
   if (phase !== "running") {
     pendingChoice = null;
     displayedRoll = null;
+    movementDirection = null;
   }
   if (oldRole !== role) {
     keys.clear();
@@ -519,7 +523,25 @@ function sendMovement(): void {
     x += direction.x;
     z += direction.z;
   }
+  const length = Math.hypot(Math.sign(x), Math.sign(z));
+  if (length > 0) movementDirection = { x: Math.sign(x) / length, z: Math.sign(z) / length };
   room.send("move", { x: Math.sign(x), z: Math.sign(z) });
+}
+
+function currentAim(): { x: number; z: number } | null {
+  const self = room && avatars.get(room.sessionId);
+  if (mousePosition && self) {
+    const bounds = canvas.getBoundingClientRect();
+    const position = self.mesh.position.add(new Vector3(0, 0.05, 0));
+    mouseDirection = pointerDirection(camera, position, mousePosition.x - bounds.left, mousePosition.y - bounds.top, bounds.width, bounds.height) ?? mouseDirection;
+    return mouseDirection ?? movementDirection;
+  }
+  return movementDirection;
+}
+
+function sendThrow(): void {
+  const direction = currentAim();
+  room?.send("throw", direction ?? undefined);
 }
 
 function updateAdminZoomButtons(): void {
@@ -542,7 +564,7 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     keys.add(key);
     if (key === "e" && !event.repeat) room?.send("interact");
-    if (key === "f" && !event.repeat) room?.send("throw");
+    if (key === "f" && !event.repeat) sendThrow();
     if (key !== "e" && key !== "f") sendMovement();
   }
 });
@@ -558,6 +580,7 @@ document.addEventListener("visibilitychange", () => {
 document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) => {
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
+    if (event.pointerType === "touch") mousePosition = null;
     button.setPointerCapture(event.pointerId);
     touches.set(event.pointerId, { x: Number(button.dataset.x), z: Number(button.dataset.z) });
     sendMovement();
@@ -568,7 +591,10 @@ document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) =>
   button.addEventListener("lostpointercapture", release);
 });
 interactButton.addEventListener("click", () => room?.send("interact"));
-throwButton.addEventListener("click", () => room?.send("throw"));
+throwButton.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "touch") mousePosition = null;
+});
+throwButton.addEventListener("click", sendThrow);
 giftButtons.forEach((button) => button.addEventListener("click", () => {
   if (!room || !giftAvailable || giftPending) return;
   giftPending = true;
@@ -620,6 +646,10 @@ canvas.addEventListener("pointermove", (event) => {
   const bounds = canvas.getBoundingClientRect();
   panOverview(camera, deltaX, deltaY, bounds.width, bounds.height);
 });
+window.addEventListener("pointermove", (event) => {
+  if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
+  mousePosition = { x: event.clientX, y: event.clientY };
+});
 const stopPanning = (event: PointerEvent) => {
   if (panPointer?.id !== event.pointerId) return;
   panPointer = null;
@@ -669,6 +699,10 @@ engine.runRenderLoop(() => {
   }
   const self = room && avatars.get(room.sessionId);
   if (role === "player" && self) followPlayer(camera, self.mesh.position);
+  const held = latest.items.find((item) => item.carrierId === room?.sessionId);
+  const heldMesh = held && itemMeshes.get(held.id);
+  const aim = currentAim();
+  if (heldMesh && aim) heldMesh.position.set(aim.x * 0.5, 0.05, aim.z * 0.5);
   scene.render();
 });
 

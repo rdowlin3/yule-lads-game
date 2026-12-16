@@ -24,7 +24,7 @@ const FLEE_DISTANCE = 2.5;
 const THROW_SPEED = 7;
 const ITEM_THROW_DISTANCE = 3;
 const ACTIONS: BattleAction[] = ["attack", "defend", "steal", "flee"];
-const SPAWNS = [[1.5, 1.5], [2.5, 1.5], [1.5, 2.5], [2.5, 2.5]] as const;
+const MAX_PLAYERS = 4;
 
 type ActiveBattle = Battle & {
   choices: [BattleAction | null, BattleAction | null];
@@ -58,25 +58,25 @@ export class Game {
 
   constructor(random: () => number = Math.random) {
     this.random = random;
-    this.npcController = new NpcController(random);
+    this.npcController = new NpcController();
+    const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) =>
+      cell === "." ? [{ x: x + 0.5, z: z + 0.5 }] : []));
+    if (cells.length < ITEM_TYPES.length + CANDY_CANE_COUNT + MAX_PLAYERS + 4) {
+      throw new Error("Not enough open maze cells to place characters and collectibles.");
+    }
+    const takePosition = () => cells.splice(Math.floor(this.random() * cells.length), 1)[0]!;
     this.entities.set("npc", {
       id: "npc", name: "Yule Cat", kind: "npc", color: "#87679b",
-      x: 7.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
     });
     this.entities.set("santa", {
       id: "santa", name: "Santa", kind: "npc", color: "#c33b36",
-      x: 9.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
     });
     this.entities.set("gryla", {
       id: "gryla", name: "Gryla", kind: "npc", color: "#584438",
-      x: 15.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+      ...takePosition(), battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
     });
-    const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
-      const position = { x: x + 0.5, z: z + 0.5 };
-      return cell === "." && !SPAWNS.some(([sx, sz]) => sx === position.x && sz === position.z) &&
-        ![...this.entities.values()].some((entity) => entity.x === position.x && entity.z === position.z) ? [position] : [];
-    }));
-    if (cells.length < ITEM_TYPES.length + CANDY_CANE_COUNT + 1) throw new Error("Not enough open maze cells to place collectibles.");
     for (let i = 0; i < ITEM_TYPES.length; i++) {
       const [position] = cells.splice(Math.floor(this.random() * cells.length), 1);
       const id = `item-${i + 1}`;
@@ -94,9 +94,22 @@ export class Game {
     if (this.result) throw new Error("This round has ended.");
     if (this.entities.has(id)) throw new Error("Player already exists.");
     const used = new Set(this.slots.values());
-    const slot = SPAWNS.findIndex((_, i) => !used.has(i));
-    if (slot < 0) throw new Error("The maze is full.");
-    const [x, z] = SPAWNS[slot]!;
+    const slot = Array.from({ length: MAX_PLAYERS }, (_, i) => i).find((i) => !used.has(i));
+    if (slot === undefined) throw new Error("The maze is full.");
+    const occupied = new Set([
+      `${Math.floor(this.safe.x)},${Math.floor(this.safe.z)}`,
+      ...[...this.items.values()].filter((item) => item.carrierId === null)
+        .map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`),
+      ...[...this.candyCanes.values()].map(({ x, z }) => `${Math.floor(x)},${Math.floor(z)}`),
+    ]);
+    const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
+      const position = { x: x + 0.5, z: z + 0.5 };
+      return cell === "." && !occupied.has(`${x},${z}`) &&
+        [...this.entities.values()].every((entity) => Math.hypot(entity.x - position.x, entity.z - position.z) > 1)
+        ? [position] : [];
+    }));
+    if (!cells.length) throw new Error("No open cell available for a player.");
+    const { x, z } = cells[Math.floor(this.random() * cells.length)]!;
     this.slots.set(id, slot);
     this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0 });
   }
@@ -183,7 +196,7 @@ export class Game {
     this.notices.push({ recipients: [id], text: "No item nearby. Move closer to a colored square." });
   }
 
-  throwItem(id: string, now: number): void {
+  throwItem(id: string, now: number, aim?: unknown): void {
     const player = this.entities.get(id);
     const item = this.heldItem(id);
     if (this.result || !player || player.kind !== "player" || player.battleId || this.giftOffers.has(id) || player.stunnedUntil > now) return;
@@ -191,9 +204,26 @@ export class Game {
       this.notices.push({ recipients: [id], text: "Pick up an item first." });
       return;
     }
-    const direction = this.directions.get(id);
+    let direction = this.directions.get(id);
+    if (aim !== undefined && aim !== null) {
+      if (typeof aim !== "object" || !("x" in aim) || !("z" in aim) ||
+          typeof aim.x !== "number" || typeof aim.z !== "number" ||
+          !Number.isFinite(aim.x) || !Number.isFinite(aim.z)) {
+        this.notices.push({ recipients: [id], text: "Invalid throw direction." });
+        return;
+      }
+      const max = Math.max(Math.abs(aim.x), Math.abs(aim.z));
+      if (max === 0) {
+        this.notices.push({ recipients: [id], text: "Invalid throw direction." });
+        return;
+      }
+      const x = aim.x / max;
+      const z = aim.z / max;
+      const length = Math.hypot(x, z);
+      direction = { x: x / length, z: z / length };
+    }
     if (!direction) {
-      this.notices.push({ recipients: [id], text: "Move in a direction before throwing." });
+      this.notices.push({ recipients: [id], text: "Aim with the mouse or move in a direction before throwing." });
       return;
     }
     if (item.type === "snowball") {

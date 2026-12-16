@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PLAYER_COLORS } from "../shared/world.ts";
+import { canOccupy, PLAYER_COLORS } from "../shared/world.ts";
 import { GameSession } from "./session.ts";
 
 test("only Gryla can start and the world stays still until then", () => {
@@ -31,7 +31,11 @@ test("Santa's gift offer appears only in the recipient's room snapshot", () => {
   session.join("player", { name: "First", color: PLAYER_COLORS[0] });
   session.join("other", { name: "Second", color: PLAYER_COLORS[1] });
   session.start("admin");
+  Object.assign(session.game.entities.get("player")!, { x: 1.5, z: 1.5 });
+  Object.assign(session.game.entities.get("other")!, { x: 10.5, z: 1.5 });
   Object.assign(session.game.entities.get("santa")!, { x: 1.5, z: 1.5 });
+  Object.assign(session.game.entities.get("npc")!, { x: 7.5, z: 7.5 });
+  Object.assign(session.game.entities.get("gryla")!, { x: 15.5, z: 7.5 });
   session.update(0, 1000);
   assert.equal(session.snapshot("player", 1000).giftAvailable, true);
   assert.equal(session.snapshot("other", 1000).giftAvailable, false);
@@ -77,8 +81,8 @@ test("validates names and colors and admits queued players when a lobby slot ope
   assert.equal(session.snapshot("p4", 0).role, "waiting");
   session.leave("p1");
   assert.equal(session.snapshot("p4", 0).role, "player");
-  assert.equal(session.game.entities.get("p4")!.x, 2.5);
-  assert.equal(session.game.entities.get("p4")!.z, 1.5);
+  const player = session.game.entities.get("p4")!;
+  assert.ok(canOccupy(player.x, player.z));
 });
 
 test("an abandoned round ends and lets waiting players join a new lobby", () => {
