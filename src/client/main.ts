@@ -1,8 +1,10 @@
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -23,6 +25,8 @@ function element<T extends HTMLElement>(selector: string): T {
 const canvas = element<HTMLCanvasElement>("#game");
 const status = element<HTMLDivElement>("#status");
 const notice = element<HTMLDivElement>("#notice");
+const battleHistory = element<HTMLElement>("#battle-history");
+const battleHistoryList = element<HTMLElement>("#battle-history-list");
 const battlePanel = element<HTMLElement>("#battle");
 const giftPanel = element<HTMLElement>("#gift");
 const giftButtons = document.querySelectorAll<HTMLButtonElement>("[data-gift]");
@@ -94,7 +98,13 @@ for (let z = 0; z < MAZE.length; z++) {
   }
 }
 
-const avatars = new Map<string, { mesh: ReturnType<typeof MeshBuilder.CreateSphere>; target: Vector3 }>();
+type Avatar = {
+  mesh: ReturnType<typeof MeshBuilder.CreateSphere>;
+  label: ReturnType<typeof MeshBuilder.CreatePlane>;
+  labelTexture: DynamicTexture;
+  target: Vector3;
+};
+const avatars = new Map<string, Avatar>();
 const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
 const projectileMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateSphere>>();
 const candyMeshes = new Map<string, TransformNode>();
@@ -111,11 +121,21 @@ const keys = new Set<string>();
 const touches = new Map<number, { x: number; z: number }>();
 
 function showNotice(text: string): void {
+  notice.hidden = false;
   notice.textContent = text;
   if (messageTimer) clearTimeout(messageTimer);
   messageTimer = setTimeout(() => {
-    notice.textContent = "Collide to battle. Interact near a colored item.";
+    notice.textContent = "";
+    notice.hidden = true;
   }, 6000);
+}
+
+function addBattleLog(text: string): void {
+  const entry = document.createElement("div");
+  entry.textContent = text;
+  battleHistoryList.append(entry);
+  while (battleHistoryList.childElementCount > 5) battleHistoryList.firstElementChild?.remove();
+  battleHistory.hidden = false;
 }
 
 function updateSnapshot(snapshot: Snapshot): void {
@@ -125,6 +145,9 @@ function updateSnapshot(snapshot: Snapshot): void {
   const present = new Set(snapshot.entities.map((entity) => entity.id));
   for (const [id, avatar] of avatars) {
     if (!present.has(id)) {
+      avatar.label.material?.dispose();
+      avatar.labelTexture.dispose();
+      avatar.label.dispose();
       avatar.mesh.dispose();
       avatars.delete(id);
     }
@@ -140,7 +163,30 @@ function updateSnapshot(snapshot: Snapshot): void {
         avatarMaterials.set(entity.color, avatarMaterial);
       }
       mesh.material = avatarMaterial;
-      avatar = { mesh, target: mesh.position.clone() };
+      const labelTexture = new DynamicTexture(`avatar-name-${entity.id}`, { width: 512, height: 128 }, scene, false);
+      labelTexture.hasAlpha = true;
+      const context = labelTexture.getContext();
+      context.fillStyle = "rgba(24, 48, 42, 0.85)";
+      context.fillRect(16, 14, 480, 100);
+      context.font = "bold 48px system-ui, sans-serif";
+      context.fillStyle = "#ffffff";
+      context.fillText(entity.name, 40, 83, 432);
+      labelTexture.update();
+      const labelMaterial = new StandardMaterial(`avatar-name-material-${entity.id}`, scene);
+      labelMaterial.diffuseTexture = labelTexture;
+      labelMaterial.useAlphaFromDiffuseTexture = true;
+      labelMaterial.emissiveColor = Color3.White();
+      labelMaterial.disableLighting = true;
+      labelMaterial.backFaceCulling = false;
+      const label = MeshBuilder.CreatePlane(`avatar-name-${entity.id}`, {
+        width: Math.min(2.2, Math.max(0.9, entity.name.length * 0.055 + 0.45)),
+        height: 0.36,
+      }, scene);
+      label.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      label.parent = mesh;
+      label.position.set(0, 0.82, 0);
+      label.material = labelMaterial;
+      avatar = { mesh, label, labelTexture, target: mesh.position.clone() };
       avatars.set(entity.id, avatar);
     }
     avatar.target.set(entity.x, 0.4, entity.z);
@@ -259,8 +305,10 @@ function updateRoom(snapshot: RoomSnapshot): void {
   element("#waiting-message").textContent = phase === "lobby"
     ? "The maze is full. You will join when a player leaves."
     : "A game is in progress. You will join the next lobby when a place is available.";
+  element<HTMLElement>("#admin-guide").hidden = role !== "admin";
   startButton.hidden = role !== "admin" || phase !== "lobby";
   element<HTMLElement>(".controls").hidden = role !== "player";
+  element<HTMLElement>(".key-hint").hidden = role !== "player";
   status.textContent = role === "unjoined" ? "JOIN THE GAME"
     : role === "waiting" ? "WAITING"
     : phase === "lobby" ? "WAITING FOR GRYLA"
@@ -462,6 +510,7 @@ async function connect(): Promise<void> {
       }
       showNotice(text);
     });
+    room.onMessage("battle-log", (text: string) => addBattleLog(text));
     room.onMessage("battle-error", (text: string) => {
       pendingChoice = null;
       showNotice(text);

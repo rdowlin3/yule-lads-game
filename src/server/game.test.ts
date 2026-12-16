@@ -150,23 +150,100 @@ test("Santa offers a private choice with a per-player cooldown and moves existin
   assert.equal(game.hasGift("a"), true);
   assert.equal(game.battles.size, 0);
   assert.match(game.chooseGift("a", "invalid")!, /not available/);
-  assert.equal(game.chooseGift("a", "shield"), undefined);
+  assert.equal(game.chooseGift("a", "shield", 2000), undefined);
   assert.equal(shield.carrierId, "a");
   assert.equal(sword.carrierId, null);
   assert.equal(sword.x, player.x);
   assert.equal(game.items.size, itemCount);
-  game.update(0, 15999);
+  player.x = 3.5;
+  game.update(0, 31998);
+  player.x = 1.5;
+  game.update(0, 31999);
   assert.equal(game.hasGift("a"), false);
-  game.update(0, 16000);
+  game.update(0, 32000);
   assert.equal(game.hasGift("a"), false);
   player.x = 3.5;
-  game.update(0, 16100);
+  game.update(0, 32100);
   player.x = 1.5;
-  game.update(0, 16200);
+  game.update(0, 32200);
   assert.equal(game.hasGift("a"), true);
-  assert.equal(game.chooseGift("a", "candy"), undefined);
+  assert.equal(game.chooseGift("a", "candy", 32200), undefined);
   assert.equal(player.candyCanes, 5);
   assert.equal(game.chooseGift("a", "candy"), "No Santa gift is available.");
+});
+
+test("NPCs drop a cooled-down target but can pursue another player", () => {
+  for (const id of ["npc", "santa", "gryla"]) {
+    const game = new Game(() => 0);
+    game.addPlayer("a");
+    game.addPlayer("b");
+    const npc = game.entities.get(id)!;
+    const a = game.entities.get("a")!;
+    const b = game.entities.get("b")!;
+    Object.assign(npc, { x: 5.5, z: 1.5 });
+    Object.assign(a, { x: 8.5, z: 1.5 });
+    Object.assign(b, { x: 1.5, z: 1.5 });
+    const entities = new Map([[id, npc], ["a", a], ["b", b]]);
+    const controller = new NpcController(() => 0);
+    const cooldowns = new Map<string, Map<string, number>>();
+    controller.update(entities, game.candyCanes, new Set(), cooldowns, 0.1, 1000);
+    assert.ok(npc.x > 5.5, `${id} initially pursues a`);
+    cooldowns.set(id, new Map([["a", 3000]]));
+    const before = npc.x;
+    controller.update(entities, game.candyCanes, new Set(), cooldowns, 0.1, 2000);
+    assert.ok(npc.x < before, `${id} switches to b`);
+    entities.delete("b");
+    const afterSwitch = npc.x;
+    controller.update(entities, game.candyCanes, new Set(), cooldowns, 0.1, 3000);
+    assert.ok(npc.x > afterSwitch, `${id} can pursue a when the cooldown expires`);
+  }
+});
+
+test("NPC battle cooldown lasts 30 seconds from battle end and blocks collisions", () => {
+  for (const id of ["npc", "gryla"]) {
+    const game = new Game(() => 0.1);
+    game.addPlayer("a");
+    const player = game.entities.get("a")!;
+    const npc = game.entities.get(id)!;
+    Object.assign(npc, { x: 1.9, z: 1.5 });
+    game.update(0, 1000);
+    assert.equal(game.chooseAction("a", "flee", 1, 1001), undefined);
+    game.update(0, 1100);
+    game.update(0, 2800);
+    game.update(0, 4600);
+    assert.equal(game.battles.size, 0);
+    Object.assign(player, { x: 1.5, z: 1.5 });
+    Object.assign(npc, { x: 1.9, z: 1.5 });
+    game.update(0, 19600);
+    assert.equal(game.battles.size, 0);
+    game.update(0, 34599);
+    assert.equal(game.battles.size, 0);
+    game.update(0, 34600);
+    assert.equal(game.battles.size, 1);
+  }
+});
+
+test("NPC cooldowns are independent for each NPC and player", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const a = game.entities.get("a")!;
+  const b = game.entities.get("b")!;
+  const santa = game.entities.get("santa")!;
+  const cat = game.entities.get("npc")!;
+  Object.assign(b, { x: 10.5, z: 1.5 });
+  Object.assign(santa, { x: 1.9, z: 1.5 });
+  game.update(0, 1000);
+  assert.equal(game.chooseGift("a", "candy", 2000), undefined);
+  Object.assign(a, { x: 10.5, z: 1.5 });
+  Object.assign(b, { x: 1.5, z: 1.5 });
+  game.update(0, 2100);
+  assert.equal(game.hasGift("b"), true);
+  assert.equal(game.chooseGift("b", "candy", 2200), undefined);
+  Object.assign(a, { x: 4.5, z: 1.5 });
+  Object.assign(cat, { x: 4.9, z: 1.5 });
+  game.update(0, 2300);
+  assert.ok(a.battleId, "another NPC can interact with a during Santa's cooldown");
 });
 
 test("only the cat collects among NPCs and only it appears in standings", () => {
@@ -282,6 +359,9 @@ test("collisions start exclusive battles with simultaneous private choices and i
   assert.equal(game.entities.get("b")!.battleId, null);
   assert.equal(game.entities.get("b")!.health, 2);
   assert.equal(game.entities.get("a")!.immuneUntil, 21600);
+  const notices = game.takeNotices();
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0]!.channel, "battle-log");
   game.update(0, 21599);
   assert.equal(game.battles.size, 0);
   game.update(0, 21600);

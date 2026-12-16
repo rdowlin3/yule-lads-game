@@ -61,7 +61,7 @@ export class NpcController {
     this.random = random;
   }
 
-  update(entities: Map<string, Entity>, candy: Map<string, CandyCane>, offers: Set<string>, cooldowns: Map<string, number>, step: number, now: number): void {
+  update(entities: Map<string, Entity>, candy: Map<string, CandyCane>, offers: Set<string>, cooldowns: Map<string, Map<string, number>>, step: number, now: number): void {
     const players = [...entities.values()].filter((entity) => entity.kind === "player");
     for (const id of ["npc", "santa", "gryla"]) {
       const npc = entities.get(id);
@@ -71,12 +71,12 @@ export class NpcController {
         state = { targetId: null, path: [], nextPlan: 0 };
         this.states.set(id, state);
       }
-      const candidates = players.filter((player) => !player.battleId && !offers.has(player.id) &&
-        (id !== "santa" || now >= (cooldowns.get(player.id) ?? 0)));
+      const onCooldown = (player: Entity) => now < (cooldowns.get(id)?.get(player.id) ?? 0);
+      const candidates = players.filter((player) => !player.battleId && !offers.has(player.id) && !onCooldown(player));
       const distance = (player: Entity) => Math.hypot(player.x - npc.x, player.z - npc.z);
       let target: Entity | undefined;
       if (id === "gryla") {
-        const current = players.find((player) => player.id === state.targetId);
+        const current = players.find((player) => player.id === state.targetId && !onCooldown(player));
         const nearest = candidates.reduce<Entity | undefined>((best, player) =>
           !best || distance(player) < distance(best) ? player : best, undefined);
         target = current && (!nearest || distance(current) <= distance(nearest)) ? current : nearest;

@@ -31,7 +31,7 @@ class MazeRoom extends Room {
     });
     this.onMessage("gift-choice", (client, value: unknown) => {
       if (this.session.phase !== "running") return;
-      const error = this.session.game.chooseGift(client.sessionId, value);
+      const error = this.session.game.chooseGift(client.sessionId, value, Date.now());
       if (error) client.send("notice", error);
     });
     this.onMessage("battle-choice", (client, value: unknown) => {
@@ -49,7 +49,7 @@ class MazeRoom extends Room {
       for (const client of this.clients) client.send("snapshot", this.session.snapshot(client.sessionId, now));
       for (const notice of this.session.game.takeNotices()) {
         for (const client of this.clients) {
-          if (notice.recipients.includes(client.sessionId)) client.send("notice", notice.text);
+          if (notice.recipients.includes(client.sessionId)) client.send(notice.channel ?? "notice", notice.text);
         }
       }
     }, 100);

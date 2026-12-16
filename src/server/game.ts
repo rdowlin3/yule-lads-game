@@ -5,7 +5,7 @@ import type { BattleOutcome } from "./battle.ts";
 import { NpcController } from "./npc.ts";
 
 type Input = { x: number; z: number; until: number };
-type Notice = { recipients: string[]; text: string };
+type Notice = { recipients: string[]; text: string; channel?: "battle-log" };
 const MAX_HP = 3;
 const SPEED = 2.6;
 const ITEM_TYPES: ItemType[] = [
@@ -16,6 +16,7 @@ const CANDY_CANE_COUNT = 100;
 const PICKUP_DISTANCE = 0.5;
 const COLLISION_DISTANCE = 0.64;
 const IMMUNITY_MS = 15_000;
+const NPC_COOLDOWN_MS = 30_000;
 const TURN_MS = 30_000;
 const ROLL_MS = 1_700;
 const RESULT_MS = 1_800;
@@ -50,7 +51,7 @@ export class Game {
   private nextProjectile = 1;
   private readonly npcController: NpcController;
   private readonly giftOffers = new Set<string>();
-  private readonly giftCooldowns = new Map<string, number>();
+  private readonly npcCooldowns = new Map<string, Map<string, number>>();
   private readonly santaContacts = new Set<string>();
   private readonly random: () => number;
 
@@ -108,7 +109,7 @@ export class Game {
     this.inputs.delete(id);
     this.directions.delete(id);
     this.giftOffers.delete(id);
-    this.giftCooldowns.delete(id);
+    for (const cooldowns of this.npcCooldowns.values()) cooldowns.delete(id);
     this.santaContacts.delete(id);
   }
 
@@ -134,7 +135,7 @@ export class Game {
         this.move(player, input.x * SPEED * step, input.z * SPEED * step);
       }
     }
-    this.npcController.update(this.entities, this.candyCanes, this.giftOffers, this.giftCooldowns, step, now);
+    this.npcController.update(this.entities, this.candyCanes, this.giftOffers, this.npcCooldowns, step, now);
     this.advanceProjectiles(step, now);
     this.advanceThrownItems(step);
     this.detectCollisions(now);
@@ -237,7 +238,7 @@ export class Game {
     return this.giftOffers.has(id);
   }
 
-  chooseGift(id: string, choice: unknown): string | undefined {
+  chooseGift(id: string, choice: unknown, now = Date.now()): string | undefined {
     const player = this.entities.get(id);
     if (this.result || !player || player.kind !== "player" || !this.giftOffers.has(id)) return "No Santa gift is available.";
     if (choice === "candy") {
@@ -250,6 +251,7 @@ export class Game {
       item.carrierId = id;
     }
     this.giftOffers.delete(id);
+    this.startNpcCooldown("santa", id, now);
     this.notices.push({ recipients: [id], text: choice === "candy" ? "Santa gave you 5 candy canes!" : `Santa gave you ${String(choice)}!` });
     return undefined;
   }
@@ -288,13 +290,14 @@ export class Game {
         if (first.id === "santa" || second.id === "santa") {
           if (player && !this.santaContacts.has(player.id)) {
             this.santaContacts.add(player.id);
-            if (now < (this.giftCooldowns.get(player.id) ?? 0)) continue;
+            if (this.isNpcIgnoring("santa", player.id, now)) continue;
             this.giftOffers.add(player.id);
-            this.giftCooldowns.set(player.id, now + IMMUNITY_MS);
             this.inputs.delete(player.id);
           }
           continue;
         }
+        const npc = first.kind === "npc" ? first : second.kind === "npc" ? second : undefined;
+        if (npc && player && this.isNpcIgnoring(npc.id, player.id, now)) continue;
         if (first.immuneUntil > now || second.immuneUntil > now) continue;
         const id = String(this.nextBattle++);
         const battle: ActiveBattle = {
@@ -455,6 +458,13 @@ export class Game {
   private endBattle(id: string, text: string, now: number): void {
     const battle = this.battles.get(id);
     if (!battle) return;
+    const first = this.entities.get(battle.first);
+    const second = this.entities.get(battle.second);
+    if (first && second && first.kind !== second.kind) {
+      const npc = first.kind === "npc" ? first : second;
+      const player = first.kind === "player" ? first : second;
+      this.startNpcCooldown(npc.id, player.id, now);
+    }
     for (const participant of [battle.first, battle.second]) {
       const entity = this.entities.get(participant);
       if (entity) {
@@ -464,7 +474,20 @@ export class Game {
       }
     }
     this.battles.delete(id);
-    this.notices.push({ recipients: [battle.first, battle.second], text });
+    this.notices.push({ recipients: [battle.first, battle.second], text, channel: "battle-log" });
+  }
+
+  private startNpcCooldown(npcId: string, playerId: string, now: number): void {
+    let cooldowns = this.npcCooldowns.get(npcId);
+    if (!cooldowns) {
+      cooldowns = new Map();
+      this.npcCooldowns.set(npcId, cooldowns);
+    }
+    cooldowns.set(playerId, now + NPC_COOLDOWN_MS);
+  }
+
+  private isNpcIgnoring(npcId: string, playerId: string, now: number): boolean {
+    return now < (this.npcCooldowns.get(npcId)?.get(playerId) ?? 0);
   }
 
   private heldItem(id: string): Item | undefined {
