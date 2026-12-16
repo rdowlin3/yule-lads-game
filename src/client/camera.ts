@@ -1,6 +1,7 @@
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import type { Scene } from "@babylonjs/core/scene.js";
+import { MAZE } from "../shared/world.ts";
 
 const HALF_VIEW = 3;
 
@@ -13,7 +14,7 @@ export function createCamera(scene: Scene): ArcRotateCamera {
 
 export function resizeCamera(camera: ArcRotateCamera, aspect: number, overview = false): void {
   const halfHeight = overview
-    ? Math.max(5.5 / aspect, 5 / Math.cos(camera.beta)) * 1.1
+    ? Math.max(MAZE[0].length / 2 / aspect, MAZE.length / 2 / Math.cos(camera.beta)) * 1.1
     : HALF_VIEW / Math.max(1, aspect);
   camera.orthoTop = halfHeight;
   camera.orthoBottom = -halfHeight;
@@ -22,7 +23,7 @@ export function resizeCamera(camera: ArcRotateCamera, aspect: number, overview =
 }
 
 export function showOverview(camera: ArcRotateCamera): void {
-  camera.setTarget(new Vector3(5.5, 0, 5), false, false, true);
+  camera.setTarget(new Vector3(MAZE[0].length / 2, 0, MAZE.length / 2), false, false, true);
 }
 
 export function followPlayer(camera: ArcRotateCamera, position: Vector3): void {

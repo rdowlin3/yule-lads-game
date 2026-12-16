@@ -5,6 +5,7 @@ import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
 import { Scene } from "@babylonjs/core/scene.js";
 import { createCamera, followPlayer, resizeCamera, showOverview } from "./camera.ts";
+import { MAZE } from "../shared/world.ts";
 
 test("camera follows without rotating and world directions match screen directions", () => {
   const engine = new NullEngine();
@@ -40,10 +41,10 @@ test("admin overview fits the entire maze at different aspect ratios", () => {
   for (const aspect of [0.4, 1, 16 / 9, 4]) {
     resizeCamera(camera, aspect, true);
     showOverview(camera);
-    assert.ok(camera.orthoRight! - camera.orthoLeft! >= 11);
-    assert.ok((camera.orthoTop! - camera.orthoBottom!) * Math.cos(camera.beta) >= 10);
-    assert.equal(camera.target.x, 5.5);
-    assert.equal(camera.target.z, 5);
+    assert.ok(camera.orthoRight! - camera.orthoLeft! >= MAZE[0].length);
+    assert.ok((camera.orthoTop! - camera.orthoBottom!) * Math.cos(camera.beta) >= MAZE.length);
+    assert.equal(camera.target.x, MAZE[0].length / 2);
+    assert.equal(camera.target.z, MAZE.length / 2);
   }
   engine.dispose();
 });

@@ -1,6 +1,6 @@
 # The Yule Maze
 
-A small browser multiplayer prototype: explore a snowy 3D maze together and battle another player or the wandering Maze Keeper when you collide. Babylon.js renders the maze; a Colyseus server owns movement, collision, NPC behavior, and combat.
+A browser multiplayer prototype: explore a snowy 60-by-60 3D maze together and battle another player or the wandering Maze Keeper when you collide. Babylon.js renders the maze; a Colyseus server owns movement, collision, NPC behavior, and combat.
 
 ## Run locally
 
@@ -12,6 +12,8 @@ npm run dev
 ```
 
 Open the address printed by Vite (normally `http://localhost:5173`). Open another tab or browser to join the same maze. Each person enters a name and chooses a color. Up to four players can be in the maze; additional players wait for a place.
+
+On Windows, Vite keeps its dependency cache under `%LOCALAPPDATA%\yule-lads-game\vite` rather than in the repository to avoid sync-related file locks. Restart the dev server after pulling changes to its Vite configuration.
 
 Enter the exact name **Gryla** to join as an admin. Admins have a zoomed-out view, no character, and can start the game once at least one player has joined. Players wait in the maze until an admin starts the round. Anyone joining during a round waits for the next lobby.
 
@@ -40,7 +42,7 @@ Random exchanges show a wheel with the actual odds and the server's roll; the po
 
 A failed attack against defend or steal against defend transfers 25 percentage points of chance from that character to their opponent on the next turn only, bounded between 0% and 100%. For example, their next attack / attack roll becomes 25% versus 75%. A successful attack removes one heart; a steal transfers up to three candy canes. Health persists between battles. At zero hearts, the character drops half their candy canes, rounded up, in nearby reachable open cells and respawns with the rest and full health. Dropped candy canes become collectible after one second.
 
-Twelve red-and-white candy canes are scattered around each maze. Walk over one to collect it automatically, even while carrying a blue item. Players and the Maze Keeper collect and compete independently; the score panel shows everyone's inventory and the number remaining. Characters in battle cannot collect until the battle ends. When the last cane is collected, the round ends immediately, including any ongoing battles. Whoever has the most wins, with tied leaders sharing the win. After 10 seconds, a fresh lobby opens automatically; existing players remain and waiting players enter as places become available. An admin must start each round. Departed players forfeit their candy canes and are not included in the final standings.
+One hundred red-and-white candy canes are scattered around each maze. Walk over one to collect it automatically, even while carrying a blue item. Players and the Maze Keeper collect and compete independently; the score panel shows everyone's inventory and the number remaining. Characters in battle cannot collect until the battle ends. When the last cane is collected, the round ends immediately, including any ongoing battles. Whoever has the most wins, with tied leaders sharing the win. After 10 seconds, a fresh lobby opens automatically; existing players remain and waiting players enter as places become available. An admin must start each round. Departed players forfeit their candy canes and are not included in the final standings.
 
 If every player leaves during a round, it is abandoned and a new lobby opens immediately.
 

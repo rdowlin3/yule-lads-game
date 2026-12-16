@@ -1,8 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Game } from "./game.ts";
-import { canOccupy } from "../shared/world.ts";
+import { canOccupy, MAZE } from "../shared/world.ts";
 import type { Item } from "../shared/world.ts";
+
+test("the 60-by-60 maze has room for 100 canes and every open cell is reachable", () => {
+  const width = MAZE[0].length;
+  assert.equal(width, 60);
+  assert.equal(MAZE.length, 60);
+  assert.ok(MAZE.every((row) => row.length === width));
+  assert.ok([...MAZE[0], ...MAZE[MAZE.length - 1]!].every((cell) => cell === "#"));
+  assert.ok(MAZE.every((row) => row[0] === "#" && row[width - 1] === "#"));
+
+  const openCount = MAZE.reduce((count, row) => count + [...row].filter((cell) => cell === ".").length, 0);
+  assert.ok(openCount >= 4 * 100 + 5 + 5);
+  assert.ok(MAZE.some((row, z) => [...row].some((cell, x) =>
+    cell === "." && Array.from({ length: 5 }, (_, dz) =>
+      MAZE[z + dz]?.slice(x, x + 5) === ".....").every(Boolean))));
+  assert.ok(MAZE.some((row, z) => [...row].some((cell, x) =>
+    cell === "." && row[x - 1] === "#" && row[x + 1] === "#" &&
+    MAZE[z - 1]?.[x] === "." && MAZE[z + 1]?.[x] === ".")));
+  const queue = [{ x: 1, z: 1 }];
+  const visited = new Set(["1,1"]);
+  for (let i = 0; i < queue.length; i++) {
+    const { x, z } = queue[i]!;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nextX = x + dx;
+      const nextZ = z + dz;
+      const key = `${nextX},${nextZ}`;
+      if (MAZE[nextZ]?.[nextX] === "." && !visited.has(key)) {
+        visited.add(key);
+        queue.push({ x: nextX, z: nextZ });
+      }
+    }
+  }
+  assert.equal(visited.size, openCount);
+  assert.ok(canOccupy(7.5, 7.5));
+});
 
 test("movement is server-controlled, bounded by walls, and expires", () => {
   const game = new Game();
@@ -281,7 +315,7 @@ test("candy canes spawn in distinct open cells without overlapping items or spaw
   const game = new Game();
   const canes = [...game.candyCanes.values()];
   const itemCells = new Set([...game.items.values()].map((item) => `${item.x},${item.z}`));
-  assert.equal(canes.length, 12);
+  assert.equal(canes.length, 100);
   assert.equal(new Set(canes.map((cane) => `${cane.x},${cane.z}`)).size, canes.length);
   for (const cane of canes) {
     assert.ok(canOccupy(cane.x, cane.z));

@@ -4,6 +4,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
@@ -59,19 +60,28 @@ const avatarMaterials = new Map<string, StandardMaterial>();
 const itemMaterial = material("item", "#4398b4");
 const candyRed = material("candy-red", "#c7484b");
 const candyWhite = material("candy-white", "#fff9ec");
-const ground = MeshBuilder.CreateGround("ground", { width: 11, height: 10 }, scene);
-ground.position = new Vector3(5.5, -0.02, 5);
+const ground = MeshBuilder.CreateGround("ground", { width: MAZE[0].length, height: MAZE.length }, scene);
+ground.position = new Vector3(MAZE[0].length / 2, -0.02, MAZE.length / 2);
 ground.material = floorMaterial;
 
+let wallTemplate: ReturnType<typeof MeshBuilder.CreateBox> | undefined;
+let topTemplate: ReturnType<typeof MeshBuilder.CreateBox> | undefined;
 for (let z = 0; z < MAZE.length; z++) {
   for (let x = 0; x < MAZE[z]!.length; x++) {
     if (MAZE[z]![x] !== "#") continue;
-    const wall = MeshBuilder.CreateBox(`wall-${x}-${z}`, { width: 0.96, height: 0.65, depth: 0.96 }, scene);
+    if (!wallTemplate || !topTemplate) {
+      wallTemplate = MeshBuilder.CreateBox("wall", { width: 0.96, height: 0.65, depth: 0.96 }, scene);
+      wallTemplate.material = wallMaterial;
+      topTemplate = MeshBuilder.CreateBox("wall-top", { width: 0.98, height: 0.1, depth: 0.98 }, scene);
+      topTemplate.material = topMaterial;
+      wallTemplate.position.set(x + 0.5, 0.325, z + 0.5);
+      topTemplate.position.set(x + 0.5, 0.67, z + 0.5);
+      continue;
+    }
+    const wall = wallTemplate.createInstance(`wall-${x}-${z}`);
     wall.position.set(x + 0.5, 0.325, z + 0.5);
-    wall.material = wallMaterial;
-    const top = MeshBuilder.CreateBox(`top-${x}-${z}`, { width: 0.98, height: 0.1, depth: 0.98 }, scene);
+    const top = topTemplate.createInstance(`top-${x}-${z}`);
     top.position.set(x + 0.5, 0.67, z + 0.5);
-    top.material = topMaterial;
   }
 }
 
