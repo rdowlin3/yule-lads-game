@@ -13,7 +13,7 @@ import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
 import { ITEM_COLORS, MAZE } from "../shared/world.ts";
 import type { Battle, BattleAction, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
-import { createCamera, followPlayer, resizeCamera, showOverview } from "./camera.ts";
+import { createCamera, followPlayer, panOverview, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
 
 function element<T extends HTMLElement>(selector: string): T {
@@ -27,6 +27,8 @@ const status = element<HTMLDivElement>("#status");
 const notice = element<HTMLDivElement>("#notice");
 const battleHistory = element<HTMLElement>("#battle-history");
 const battleHistoryList = element<HTMLElement>("#battle-history-list");
+const adminZoomControls = element<HTMLElement>("#admin-zoom");
+const adminZoomButtons = adminZoomControls.querySelectorAll<HTMLButtonElement>("button[data-zoom]");
 const battlePanel = element<HTMLElement>("#battle");
 const giftPanel = element<HTMLElement>("#gift");
 const giftButtons = document.querySelectorAll<HTMLButtonElement>("[data-gift]");
@@ -102,23 +104,37 @@ type Avatar = {
   mesh: ReturnType<typeof MeshBuilder.CreateSphere>;
   label: ReturnType<typeof MeshBuilder.CreatePlane>;
   labelTexture: DynamicTexture;
+  battleIndicator: ReturnType<typeof MeshBuilder.CreatePlane>;
+  battleIndicatorTexture: DynamicTexture;
   target: Vector3;
+  motion: AvatarMotion | null;
 };
+type AvatarMotion =
+  | { kind: "attack"; startedAt: number; direction: Vector3 }
+  | { kind: "flee"; startedAt: number; from: Vector3 };
+type CandyTransfer = { mesh: TransformNode; from: Vector3; to: Vector3; startedAt: number };
 const avatars = new Map<string, Avatar>();
 const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
 const projectileMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateSphere>>();
 const candyMeshes = new Map<string, TransformNode>();
+const candyTransfers = new Map<string, CandyTransfer>();
+const animatedBattleResults = new Set<string>();
 let room: Room | undefined;
 let latest: Snapshot = { entities: [], battles: [], items: [], safe: { x: 0, z: 0 }, projectiles: [], candyCanes: [], result: null, serverTime: 0 };
 let role: SessionRole = "unjoined";
 let phase: RoomSnapshot["phase"] = "lobby";
+let adminZoom = 1;
 let pendingChoice: { battleId: string; round: number; action: BattleAction } | null = null;
 let displayedRoll: string | null = null;
 let giftAvailable = false;
 let giftPending = false;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
+let panPointer: { id: number; x: number; y: number } | null = null;
 const keys = new Set<string>();
 const touches = new Map<number, { x: number; z: number }>();
+const ATTACK_ANIMATION_MS = 480;
+const FLEE_ANIMATION_MS = 750;
+const CANDY_TRANSFER_ANIMATION_MS = 700;
 
 function showNotice(text: string): void {
   notice.hidden = false;
@@ -131,6 +147,7 @@ function showNotice(text: string): void {
 }
 
 function addBattleLog(text: string): void {
+  if (role !== "admin") return;
   const entry = document.createElement("div");
   entry.textContent = text;
   battleHistoryList.append(entry);
@@ -138,8 +155,73 @@ function addBattleLog(text: string): void {
   battleHistory.hidden = false;
 }
 
+function createCandyCaneMesh(id: string): TransformNode {
+  const root = new TransformNode(id, scene);
+  const points = [
+    [0, 0.25], [0, 0.15], [0, 0.05], [0, -0.05], [0, -0.15],
+    [-0.04, -0.24], [-0.14, -0.27], [-0.23, -0.22], [-0.25, -0.12],
+  ];
+  points.forEach(([x, z], index) => {
+    const segment = MeshBuilder.CreateSphere(`${id}-${index}`, { diameter: 0.14, segments: 6 }, scene);
+    segment.parent = root;
+    segment.position.set(x!, 0, z!);
+    segment.material = index % 2 === 0 ? candyRed : candyWhite;
+  });
+  return root;
+}
+
+function animateBattleResults(battles: Battle[], previousTargets: Map<string, Vector3>): void {
+  const now = performance.now();
+  for (const battle of battles) {
+    if (battle.phase !== "result" || !battle.lastActions) continue;
+    const key = `${battle.id}:${battle.round}`;
+    if (animatedBattleResults.has(key)) continue;
+    animatedBattleResults.add(key);
+    if (animatedBattleResults.size > 200) animatedBattleResults.delete(animatedBattleResults.values().next().value!);
+
+    const ids = [battle.first, battle.second] as const;
+    const positions = ids.map((id) => previousTargets.get(id) ?? avatars.get(id)?.target ?? Vector3.Zero());
+    const direction = positions[1]!.subtract(positions[0]!);
+    direction.y = 0;
+    if (direction.lengthSquared() === 0) direction.set(1, 0, 0);
+    direction.normalize();
+
+    battle.lastActions.forEach((action, index) => {
+      const avatar = avatars.get(ids[index]!);
+      if (!avatar) return;
+      if (action === "attack") {
+        avatar.motion = {
+          kind: "attack",
+          startedAt: now,
+          direction: direction.scale(index === 0 ? 1 : -1),
+        };
+      } else if (action === "flee" && (index === 0 ? battle.firstHp : battle.secondHp) > 0) {
+        avatar.motion = { kind: "flee", startedAt: now, from: avatar.mesh.position.clone() };
+      }
+    });
+
+    for (const thiefIndex of [0, 1] as const) {
+      const amount = battle.lastSteals?.[thiefIndex] ?? 0;
+      const thief = avatars.get(ids[thiefIndex]!);
+      const victimPosition = previousTargets.get(ids[thiefIndex === 0 ? 1 : 0]!) ??
+        avatars.get(ids[thiefIndex === 0 ? 1 : 0]!)?.target;
+      if (!thief || !victimPosition) continue;
+      for (let caneIndex = 0; caneIndex < amount; caneIndex++) {
+        const id = `battle-cane-${battle.id}-${battle.round}-${thiefIndex}-${caneIndex}`;
+        const mesh = createCandyCaneMesh(id);
+        const from = new Vector3(victimPosition.x, 0.2, victimPosition.z + caneIndex * 0.12);
+        const to = new Vector3(thief.target.x, 0.2, thief.target.z + caneIndex * 0.12);
+        mesh.position.copyFrom(from);
+        candyTransfers.set(id, { mesh, from, to, startedAt: now + caneIndex * 120 });
+      }
+    }
+  }
+}
+
 function updateSnapshot(snapshot: Snapshot): void {
   latest = snapshot;
+  const previousTargets = new Map<string, Vector3>();
+  for (const [id, avatar] of avatars) previousTargets.set(id, avatar.target.clone());
   // Detach before removing avatars so dropped items are not disposed with their former carrier.
   for (const mesh of itemMeshes.values()) mesh.parent = null;
   const present = new Set(snapshot.entities.map((entity) => entity.id));
@@ -148,6 +230,9 @@ function updateSnapshot(snapshot: Snapshot): void {
       avatar.label.material?.dispose();
       avatar.labelTexture.dispose();
       avatar.label.dispose();
+      avatar.battleIndicator.material?.dispose();
+      avatar.battleIndicatorTexture.dispose();
+      avatar.battleIndicator.dispose();
       avatar.mesh.dispose();
       avatars.delete(id);
     }
@@ -166,11 +251,15 @@ function updateSnapshot(snapshot: Snapshot): void {
       const labelTexture = new DynamicTexture(`avatar-name-${entity.id}`, { width: 512, height: 128 }, scene, false);
       labelTexture.hasAlpha = true;
       const context = labelTexture.getContext();
-      context.fillStyle = "rgba(24, 48, 42, 0.85)";
-      context.fillRect(16, 14, 480, 100);
       context.font = "bold 48px system-ui, sans-serif";
+      context.lineJoin = "round";
+      context.lineWidth = 8;
+      context.strokeStyle = "#000000";
+      const textWidth = Math.min(context.measureText(entity.name).width, 472);
+      const textX = (512 - textWidth) / 2;
+      context.strokeText(entity.name, textX, 83, textWidth);
       context.fillStyle = "#ffffff";
-      context.fillText(entity.name, 40, 83, 432);
+      context.fillText(entity.name, textX, 83, textWidth);
       labelTexture.update();
       const labelMaterial = new StandardMaterial(`avatar-name-material-${entity.id}`, scene);
       labelMaterial.diffuseTexture = labelTexture;
@@ -186,10 +275,40 @@ function updateSnapshot(snapshot: Snapshot): void {
       label.parent = mesh;
       label.position.set(0, 0.82, 0);
       label.material = labelMaterial;
-      avatar = { mesh, label, labelTexture, target: mesh.position.clone() };
+      const battleIndicatorTexture = new DynamicTexture(`battle-indicator-${entity.id}`, { width: 128, height: 128 }, scene, false);
+      battleIndicatorTexture.hasAlpha = true;
+      const indicatorContext = battleIndicatorTexture.getContext();
+      const icon = "⚔";
+      indicatorContext.font = 'bold 88px "Segoe UI Symbol", sans-serif';
+      indicatorContext.lineJoin = "round";
+      indicatorContext.lineWidth = 9;
+      indicatorContext.strokeStyle = "#233d36";
+      const iconWidth = Math.min(indicatorContext.measureText(icon).width, 112);
+      const iconX = (128 - iconWidth) / 2;
+      indicatorContext.strokeText(icon, iconX, 102, iconWidth);
+      indicatorContext.fillStyle = "#f3bd4d";
+      indicatorContext.fillText(icon, iconX, 102, iconWidth);
+      battleIndicatorTexture.update();
+      const battleIndicatorMaterial = new StandardMaterial(`battle-indicator-material-${entity.id}`, scene);
+      battleIndicatorMaterial.diffuseTexture = battleIndicatorTexture;
+      battleIndicatorMaterial.useAlphaFromDiffuseTexture = true;
+      battleIndicatorMaterial.emissiveColor = Color3.White();
+      battleIndicatorMaterial.disableLighting = true;
+      battleIndicatorMaterial.backFaceCulling = false;
+      const battleIndicator = MeshBuilder.CreatePlane(`battle-indicator-${entity.id}`, { width: 0.42, height: 0.42 }, scene);
+      battleIndicator.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      battleIndicator.parent = mesh;
+      battleIndicator.position.set(0, 1.24, 0);
+      battleIndicator.material = battleIndicatorMaterial;
+      battleIndicator.isVisible = false;
+      avatar = {
+        mesh, label, labelTexture, battleIndicator, battleIndicatorTexture,
+        target: mesh.position.clone(), motion: null,
+      };
       avatars.set(entity.id, avatar);
     }
     avatar.target.set(entity.x, 0.4, entity.z);
+    avatar.battleIndicator.isVisible = role === "admin" && entity.battleId !== null;
   }
   const presentItems = new Set(snapshot.items.map((item) => item.id));
   for (const [id, mesh] of itemMeshes) {
@@ -239,20 +358,11 @@ function updateSnapshot(snapshot: Snapshot): void {
   }
   for (const cane of snapshot.candyCanes) {
     if (candyMeshes.has(cane.id)) continue;
-    const root = new TransformNode(cane.id, scene);
+    const root = createCandyCaneMesh(cane.id);
     root.position.set(cane.x, 0.1, cane.z);
-    const points = [
-      [0, 0.25], [0, 0.15], [0, 0.05], [0, -0.05], [0, -0.15],
-      [-0.04, -0.24], [-0.14, -0.27], [-0.23, -0.22], [-0.25, -0.12],
-    ];
-    points.forEach(([x, z], index) => {
-      const segment = MeshBuilder.CreateSphere(`${cane.id}-${index}`, { diameter: 0.14, segments: 6 }, scene);
-      segment.parent = root;
-      segment.position.set(x!, 0, z!);
-      segment.material = index % 2 === 0 ? candyRed : candyWhite;
-    });
     candyMeshes.set(cane.id, root);
   }
+  animateBattleResults(snapshot.battles, previousTargets);
   const self = snapshot.entities.find((entity) => entity.id === room?.sessionId);
   const held = snapshot.items.find((item) => item.carrierId === self?.id);
   element("#your-score").textContent = self ? `You: ${self.candyCanes}` : "";
@@ -299,6 +409,8 @@ function updateRoom(snapshot: RoomSnapshot): void {
     keys.clear();
     touches.clear();
     resize();
+    if (role === "admin") showOverview(camera);
+    canvas.classList.toggle("admin-pan-ready", role === "admin");
   }
   joinPanel.hidden = role !== "unjoined";
   waitingPanel.hidden = role !== "waiting";
@@ -306,6 +418,9 @@ function updateRoom(snapshot: RoomSnapshot): void {
     ? "The maze is full. You will join when a player leaves."
     : "A game is in progress. You will join the next lobby when a place is available.";
   element<HTMLElement>("#admin-guide").hidden = role !== "admin";
+  battleHistory.hidden = role !== "admin" || battleHistoryList.childElementCount === 0;
+  adminZoomControls.hidden = role !== "admin";
+  updateAdminZoomButtons();
   startButton.hidden = role !== "admin" || phase !== "lobby";
   element<HTMLElement>(".controls").hidden = role !== "player";
   element<HTMLElement>(".key-hint").hidden = role !== "player";
@@ -407,6 +522,19 @@ function sendMovement(): void {
   room.send("move", { x: Math.sign(x), z: Math.sign(z) });
 }
 
+function updateAdminZoomButtons(): void {
+  adminZoomButtons.forEach((button) => {
+    button.disabled = button.dataset.zoom === "in" ? adminZoom >= 5 : adminZoom <= 1;
+  });
+}
+
+function changeAdminZoom(zoomIn: boolean): void {
+  if (role !== "admin") return;
+  adminZoom = Math.min(5, Math.max(1, adminZoom * (zoomIn ? 1.25 : 0.8)));
+  updateAdminZoomButtons();
+  resize();
+}
+
 window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return;
   const key = event.key.toLowerCase();
@@ -468,19 +596,76 @@ joinForm.addEventListener("submit", (event) => {
   });
 });
 startButton.addEventListener("click", () => room?.send("start"));
+adminZoomButtons.forEach((button) => button.addEventListener("click", () => {
+  changeAdminZoom(button.dataset.zoom === "in");
+}));
+canvas.addEventListener("wheel", (event) => {
+  if (role !== "admin" || event.deltaY === 0) return;
+  event.preventDefault();
+  changeAdminZoom(event.deltaY < 0);
+}, { passive: false });
+canvas.addEventListener("pointerdown", (event) => {
+  if (role !== "admin" || event.button !== 0) return;
+  event.preventDefault();
+  panPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  canvas.setPointerCapture(event.pointerId);
+  canvas.classList.add("admin-panning");
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!panPointer || panPointer.id !== event.pointerId || role !== "admin") return;
+  const deltaX = event.clientX - panPointer.x;
+  const deltaY = event.clientY - panPointer.y;
+  panPointer.x = event.clientX;
+  panPointer.y = event.clientY;
+  const bounds = canvas.getBoundingClientRect();
+  panOverview(camera, deltaX, deltaY, bounds.width, bounds.height);
+});
+const stopPanning = (event: PointerEvent) => {
+  if (panPointer?.id !== event.pointerId) return;
+  panPointer = null;
+  canvas.classList.remove("admin-panning");
+};
+canvas.addEventListener("pointerup", stopPanning);
+canvas.addEventListener("pointercancel", stopPanning);
+canvas.addEventListener("lostpointercapture", stopPanning);
 setInterval(sendMovement, 100);
 
 function resize(): void {
   engine.resize();
   const aspect = engine.getRenderWidth() / engine.getRenderHeight();
-  resizeCamera(camera, aspect, role === "admin");
-  if (role === "admin") showOverview(camera);
+  resizeCamera(camera, aspect, role === "admin", adminZoom);
 }
 window.addEventListener("resize", resize);
 resize();
 engine.runRenderLoop(() => {
+  const now = performance.now();
   for (const avatar of avatars.values()) {
-    avatar.mesh.position = Vector3.Lerp(avatar.mesh.position, avatar.target, 0.2);
+    const motion = avatar.motion;
+    if (!motion) {
+      avatar.mesh.position = Vector3.Lerp(avatar.mesh.position, avatar.target, 0.2);
+      continue;
+    }
+    const duration = motion.kind === "attack" ? ATTACK_ANIMATION_MS : FLEE_ANIMATION_MS;
+    const progress = Math.min(1, Math.max(0, (now - motion.startedAt) / duration));
+    if (motion.kind === "attack") {
+      const bump = motion.direction.scale(0.28 * Math.sin(Math.PI * progress));
+      avatar.mesh.position.copyFrom(avatar.target.add(bump));
+    } else {
+      const eased = 1 - (1 - progress) ** 3;
+      avatar.mesh.position.copyFrom(Vector3.Lerp(motion.from, avatar.target, eased));
+    }
+    if (progress >= 1) avatar.motion = null;
+  }
+  for (const [id, transfer] of candyTransfers) {
+    const progress = Math.min(1, Math.max(0, (now - transfer.startedAt) / CANDY_TRANSFER_ANIMATION_MS));
+    if (progress >= 1) {
+      transfer.mesh.dispose();
+      candyTransfers.delete(id);
+      continue;
+    }
+    const position = Vector3.Lerp(transfer.from, transfer.to, progress);
+    position.y += Math.sin(Math.PI * progress) * 0.65;
+    transfer.mesh.position.copyFrom(position);
   }
   const self = room && avatars.get(room.sessionId);
   if (role === "player" && self) followPlayer(camera, self.mesh.position);

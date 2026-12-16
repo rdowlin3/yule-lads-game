@@ -49,7 +49,11 @@ class MazeRoom extends Room {
       for (const client of this.clients) client.send("snapshot", this.session.snapshot(client.sessionId, now));
       for (const notice of this.session.game.takeNotices()) {
         for (const client of this.clients) {
-          if (notice.recipients.includes(client.sessionId)) client.send(notice.channel ?? "notice", notice.text);
+          if (notice.channel === "battle-log") {
+            if (this.session.isAdmin(client.sessionId)) client.send("battle-log", notice.text);
+          } else if (notice.recipients.includes(client.sessionId)) {
+            client.send("notice", notice.text);
+          }
         }
       }
     }, 100);

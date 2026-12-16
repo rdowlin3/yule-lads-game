@@ -5,6 +5,8 @@ button { font: inherit; cursor: pointer; touch-action: none; }
 button:focus-visible { outline: 3px solid #e3aa57; outline-offset: 3px; }
 #app { height: 100dvh; min-height: 360px; position: relative; overflow: hidden; }
 #game { width: 100%; height: 100%; display: block; touch-action: none; }
+#game.admin-pan-ready { cursor: grab; }
+#game.admin-panning { cursor: grabbing; }
 .topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: flex-end; padding: 24px 32px; pointer-events: none; }
 .guide-label { font-size: 10px; font-weight: 700; letter-spacing: .16em; }
 .status { background: #f8faf1e8; border: 1px solid #fff; padding: 10px 14px; border-radius: 30px; font-size: 10px; font-weight: 700; letter-spacing: .1em; }
@@ -24,6 +26,10 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
 .battle-history { position: absolute; bottom: 28px; left: 32px; width: min(320px, 40vw); max-height: 32dvh; overflow-y: auto; padding: 12px 14px; background: #f8faf1e8; border: 1px solid #fff; border-radius: 5px; box-shadow: 0 12px 35px #25433916; font-size: 11px; line-height: 1.45; }
 #battle-history-list > div + div { border-top: 1px solid #d5dfd8; margin-top: 7px; padding-top: 7px; }
 .battle-history:not([hidden]) ~ .key-hint { display: none; }
+.admin-zoom { position: absolute; z-index: 2; right: 32px; bottom: 28px; display: flex; gap: 8px; }
+.admin-zoom button { width: 44px; height: 44px; color: #fff; background: #355a4e; border: 1px solid #ffffff80; border-radius: 8px; font-size: 24px; box-shadow: 0 4px 12px #203d3530; }
+.admin-zoom button:active { background: #b77552; }
+.admin-zoom button:disabled { background: #a7b3a8; cursor: default; }
 .controls { position: absolute; right: 32px; bottom: 30px; display: flex; align-items: end; gap: 20px; }
 .item-controls { display: flex; gap: 8px; }
 .dpad { display: none; grid-template: repeat(2, 45px) / repeat(3, 45px); gap: 4px; }
@@ -74,4 +80,5 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
   .dpad { display: grid; }
   .notice { bottom: 130px; width: max-content; max-width: 90%; font-size: 11px; }
   .battle-history { bottom: 130px; left: 16px; width: min(280px, 75vw); max-height: 28dvh; }
+  .admin-zoom { right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
 }

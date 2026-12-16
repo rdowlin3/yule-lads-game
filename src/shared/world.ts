@@ -99,6 +99,8 @@ export type Battle = {
   phase: "choosing" | "rolling" | "result";
   firstReady: boolean;
   secondReady: boolean;
+  lastActions: [BattleAction | null, BattleAction | null] | null;
+  lastSteals: [number, number] | null;
   log: string;
   roll: BattleRoll | null;
   rollEndsAt: number;

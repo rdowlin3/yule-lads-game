@@ -20,6 +20,7 @@ const NPC_COOLDOWN_MS = 30_000;
 const TURN_MS = 30_000;
 const ROLL_MS = 1_700;
 const RESULT_MS = 1_800;
+const FLEE_DISTANCE = 2.5;
 const THROW_SPEED = 7;
 const ITEM_THROW_DISTANCE = 3;
 const ACTIONS: BattleAction[] = ["attack", "defend", "steal", "flee"];
@@ -227,8 +228,8 @@ export class Game {
   snapshot(now = Date.now()): Snapshot {
     return {
       entities: [...this.entities.values()],
-      battles: [...this.battles.values()].map(({ id, first, second, firstHp, secondHp, round, deadline, phase, firstReady, secondReady, log, roll, rollEndsAt }) =>
-        ({ id, first, second, firstHp, secondHp, round, deadline, phase, firstReady, secondReady, log, roll, rollEndsAt })),
+      battles: [...this.battles.values()].map(({ id, first, second, firstHp, secondHp, round, deadline, phase, firstReady, secondReady, lastActions, lastSteals, log, roll, rollEndsAt }) =>
+        ({ id, first, second, firstHp, secondHp, round, deadline, phase, firstReady, secondReady, lastActions, lastSteals, log, roll, rollEndsAt })),
       items: [...this.items.values()], safe: this.safe, projectiles: [...this.projectiles.values()],
       candyCanes: [...this.candyCanes.values()], result: this.result, serverTime: now,
     };
@@ -303,6 +304,7 @@ export class Game {
         const battle: ActiveBattle = {
           id, first: first.id, second: second.id, firstHp: first.health, secondHp: second.health,
           round: 1, deadline: now + TURN_MS, phase: "choosing", firstReady: false, secondReady: false,
+          lastActions: null, lastSteals: null,
           log: `${first.name} and ${second.name} collided! Choose your action.`, roll: null, rollEndsAt: 0,
           choices: [null, null], penalties: [0, 0], outcome: null, phaseUntil: 0,
         };
@@ -360,6 +362,8 @@ export class Game {
           battle.choices = [null, null];
           battle.firstReady = false;
           battle.secondReady = false;
+          battle.lastActions = null;
+          battle.lastSteals = null;
           battle.outcome = null;
           battle.roll = null;
           battle.rollEndsAt = 0;
@@ -374,10 +378,12 @@ export class Game {
     if (!outcome) throw new Error("Cannot apply a missing battle outcome.");
     const participants = [first, second] as const;
     const transfers: string[] = [];
+    const stolen: [number, number] = [0, 0];
     for (const index of [0, 1] as const) {
       const thief = participants[index];
       const victim = participants[index === 0 ? 1 : 0];
       const amount = Math.min(outcome.steal[index], victim.candyCanes);
+      stolen[index] = amount;
       victim.candyCanes -= amount;
       thief.candyCanes += amount;
       if (outcome.steal[index]) transfers.push(`${thief.name} received ${amount} candy cane${amount === 1 ? "" : "s"}.`);
@@ -385,6 +391,8 @@ export class Game {
     }
     battle.firstHp = first.health;
     battle.secondHp = second.health;
+    battle.lastActions = [...battle.choices];
+    battle.lastSteals = stolen;
     battle.penalties = outcome.penalty;
     const choices = battle.choices.map((choice) => choice ?? "no choice");
     const defeats = participants.filter((entity) => entity.health <= 0)
@@ -393,6 +401,11 @@ export class Game {
         return `${entity.name} was defeated, dropped ${count} candy cane${count === 1 ? "" : "s"}, and respawned.`;
       });
     battle.log = `${first.name}: ${choices[0]}; ${second.name}: ${choices[1]}. ${outcome.log} ${transfers.join(" ")} ${defeats.join(" ")}`.trim();
+    for (const index of [0, 1] as const) {
+      if (battle.choices[index] === "flee" && participants[index].health > 0) {
+        this.retreat(participants[index], participants[index === 0 ? 1 : 0], index);
+      }
+    }
     for (const entity of participants) {
       if (entity.health <= 0) this.respawn(entity, now);
     }
@@ -453,6 +466,29 @@ export class Game {
     entity.z = position.z;
     entity.health = MAX_HP;
     entity.stunnedUntil = 0;
+  }
+
+  private retreat(entity: Entity, opponent: Entity, index: 0 | 1): void {
+    let dx = entity.x - opponent.x;
+    let dz = entity.z - opponent.z;
+    const length = Math.hypot(dx, dz);
+    if (length === 0) {
+      dx = index === 0 ? -1 : 1;
+      dz = 0;
+    } else {
+      dx /= length;
+      dz /= length;
+    }
+    const step = 0.1;
+    for (let distance = 0; distance < FLEE_DISTANCE; distance += step) {
+      const x = entity.x + dx * step;
+      const z = entity.z + dz * step;
+      if (!canOccupy(x, z) || [...this.entities.values()].some((other) =>
+        other.id !== entity.id && other.id !== opponent.id &&
+        Math.hypot(other.x - x, other.z - z) < COLLISION_DISTANCE)) break;
+      entity.x = x;
+      entity.z = z;
+    }
   }
 
   private endBattle(id: string, text: string, now: number): void {

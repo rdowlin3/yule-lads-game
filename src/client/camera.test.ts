@@ -4,7 +4,7 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
 import { Scene } from "@babylonjs/core/scene.js";
-import { createCamera, followPlayer, resizeCamera, showOverview } from "./camera.ts";
+import { createCamera, followPlayer, panOverview, resizeCamera, showOverview } from "./camera.ts";
 import { MAZE } from "../shared/world.ts";
 
 test("camera follows without rotating and world directions match screen directions", () => {
@@ -46,6 +46,43 @@ test("admin overview fits the entire maze at different aspect ratios", () => {
     assert.equal(camera.target.x, MAZE[0].length / 2);
     assert.equal(camera.target.z, MAZE.length / 2);
   }
+  engine.dispose();
+});
+
+test("admin zoom scales the overview without shifting its center", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const camera = createCamera(scene);
+  resizeCamera(camera, 16 / 9, true);
+  showOverview(camera);
+  const initialWidth = camera.orthoRight! - camera.orthoLeft!;
+  const initialHeight = camera.orthoTop! - camera.orthoBottom!;
+  resizeCamera(camera, 16 / 9, true, 2);
+  showOverview(camera);
+  assert.equal(camera.orthoRight! - camera.orthoLeft!, initialWidth / 2);
+  assert.equal(camera.orthoTop! - camera.orthoBottom!, initialHeight / 2);
+  assert.equal(camera.target.x, MAZE[0].length / 2);
+  assert.equal(camera.target.z, MAZE.length / 2);
+  engine.dispose();
+});
+
+test("admin drag pans the maze and clamps the view to its bounds", () => {
+  const engine = new NullEngine();
+  const scene = new Scene(engine);
+  const camera = createCamera(scene);
+  resizeCamera(camera, 1, true, 2);
+  showOverview(camera);
+  const centerX = camera.target.x;
+  const centerZ = camera.target.z;
+  panOverview(camera, 100, 100, 800, 800);
+  assert.ok(camera.target.x < centerX);
+  assert.ok(camera.target.z < centerZ);
+
+  panOverview(camera, 10_000, 10_000, 800, 800);
+  const halfWidth = Math.min((camera.orthoRight! - camera.orthoLeft!) / 2, MAZE[0].length / 2);
+  const halfDepth = Math.min((camera.orthoTop! - camera.orthoBottom!) / (2 * Math.cos(camera.beta)), MAZE.length / 2);
+  assert.equal(camera.target.x, halfWidth);
+  assert.equal(camera.target.z, halfDepth);
   engine.dispose();
 });
 

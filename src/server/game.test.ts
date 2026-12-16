@@ -346,6 +346,8 @@ test("collisions start exclusive battles with simultaneous private choices and i
   game.update(0, 2900);
   assert.equal(battle.phase, "result");
   assert.deepEqual(game.snapshot(2900).battles[0]!.roll, roll);
+  assert.deepEqual(game.snapshot(2900).battles[0]!.lastActions, ["attack", "attack"]);
+  assert.deepEqual(game.snapshot(2900).battles[0]!.lastSteals, [0, 0]);
   assert.equal(game.entities.get("b")!.health, 2);
   game.update(0, 4700);
   assert.equal(battle.round, 2);
@@ -403,6 +405,8 @@ test("turns expire after 30 seconds and a steal takes only available candy", () 
   assert.match(game.chooseAction("a", "attack", 1, 31000)!, /ended/);
   game.update(0, 31000);
   assert.equal(battle.phase, "result");
+  assert.deepEqual(game.snapshot(31000).battles[0]!.lastActions, [null, "steal"]);
+  assert.deepEqual(game.snapshot(31000).battles[0]!.lastSteals, [0, 2]);
   assert.equal(a.candyCanes, 0);
   assert.equal(b.candyCanes, 2);
   game.update(0, 32800);
@@ -412,6 +416,26 @@ test("turns expire after 30 seconds and a steal takes only available candy", () 
   assert.equal(a.health, 3);
   assert.equal(b.health, 3);
   assert.equal(b.candyCanes, 2);
+});
+
+test("fleeing moves a character away from battle without crossing maze walls", () => {
+  const game = new Game(() => 0.1);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const a = game.entities.get("a")!;
+  const b = game.entities.get("b")!;
+  a.x = 8.5;
+  a.z = 1.5;
+  b.x = 8.9;
+  b.z = 1.5;
+  game.update(0, 1000);
+  const battle = [...game.battles.values()][0]!;
+  game.chooseAction("a", "flee", 1, 1001);
+  game.chooseAction("b", "defend", 1, 1001);
+  game.update(0, 1100);
+  assert.deepEqual(battle.lastActions, ["flee", "defend"]);
+  assert.ok(a.x <= 6.1);
+  assert.ok(canOccupy(a.x, a.z));
 });
 
 test("a failed attack transfers chance to the opponent for the next turn only", () => {

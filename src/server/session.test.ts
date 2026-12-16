@@ -10,6 +10,8 @@ test("only Gryla can start and the world stays still until then", () => {
   assert.equal(session.join("admin", { name: "Gryla" }), undefined);
   assert.equal(session.join("player", { name: "Ada", color: PLAYER_COLORS[0] }), undefined);
   assert.equal(session.snapshot("admin", 0).role, "admin");
+  assert.equal(session.isAdmin("admin"), true);
+  assert.equal(session.isAdmin("player"), false);
   assert.equal(session.game.entities.has("admin"), false);
   assert.equal(session.game.entities.get("player")!.name, "Ada");
   assert.equal(session.game.entities.get("player")!.color, PLAYER_COLORS[0]);
