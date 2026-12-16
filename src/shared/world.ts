@@ -18,6 +18,7 @@ export type Entity = {
   x: number;
   z: number;
   battleId: string | null;
+  candyCanes: number;
 };
 
 export type Battle = {
@@ -37,10 +38,30 @@ export type Item = {
   carrierId: string | null;
 };
 
+export type CandyCane = {
+  id: string;
+  x: number;
+  z: number;
+};
+
+export type Standing = {
+  id: string;
+  name: string;
+  kind: Entity["kind"];
+  candyCanes: number;
+};
+
+export type RoundResult = {
+  standings: Standing[];
+  winnerIds: string[];
+};
+
 export type Snapshot = {
   entities: Entity[];
   battles: Battle[];
   items: Item[];
+  candyCanes: CandyCane[];
+  result: RoundResult | null;
 };
 
 export const INTERACTION_DISTANCE = 1.6;

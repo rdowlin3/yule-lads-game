@@ -16,17 +16,29 @@
       <section class="guide" aria-label="How to play">
         <span class="guide-label">YOUR QUEST</span>
         <h2>Find a friend.<br />Make some mischief.</h2>
-        <p>Explore and challenge another explorer or the wandering Maze Keeper.</p>
-        <p class="legend">🟠 You &nbsp; 🟡 Explorer &nbsp; 🟣 Keeper<br />Walk over blue squares to collect them.</p>
+        <p>Collect candy canes before they are all gone. The most wins!</p>
+        <p class="legend">🟠 You &nbsp; 🟡 Explorer &nbsp; 🟣 Keeper<br />Walk over candy canes to collect them. Interact with blue squares to pick up or swap.</p>
         <div class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <span>·</span> <kbd>E</kbd> interact</div>
       </section>
-      <div id="notice" class="notice" role="status">Find someone nearby and press interact.</div>
+      <section class="scores" aria-label="Candy cane scores">
+        <span class="guide-label">CANDY CANES</span>
+        <div id="your-score">You: 0</div>
+        <div id="remaining">Remaining: 0</div>
+        <div id="score-list"></div>
+      </section>
+      <div id="notice" class="notice" role="status">Move close to an item or character and press interact.</div>
       <section id="battle" class="battle" aria-label="Battle" hidden>
         <span class="guide-label">A FRIENDLY CHALLENGE</span>
         <h2 id="battle-title">Battle!</h2>
         <p id="battle-health"></p>
         <p id="battle-log"></p>
         <button id="attack" type="button">Attack</button>
+      </section>
+      <section id="result" class="result" aria-label="Round results" aria-live="polite" hidden>
+        <span class="guide-label">ALL CANDY CANES FOUND</span>
+        <h2 id="result-title"></h2>
+        <p id="result-scores"></p>
+        <button id="play-again" type="button">Play again</button>
       </section>
       <div class="controls" aria-label="Touch controls">
         <div class="dpad">

@@ -5,6 +5,7 @@ import { Game } from "./game.ts";
 class MazeRoom extends Room {
   maxClients = 4;
   private game = new Game();
+  private roundLocked = false;
 
   onCreate(): void {
     this.onMessage("move", (client, input: unknown) => this.game.setInput(client.sessionId, input, Date.now()));
@@ -12,6 +13,10 @@ class MazeRoom extends Room {
     this.onMessage("attack", (client) => this.game.attack(client.sessionId));
     this.setSimulationInterval((delta) => {
       this.game.update(delta / 1000, Date.now());
+      if (this.game.result && !this.roundLocked) {
+        this.roundLocked = true;
+        void this.lock().catch((error: unknown) => console.error("Could not lock finished room:", error));
+      }
       this.broadcast("snapshot", this.game.snapshot());
       for (const notice of this.game.takeNotices()) {
         for (const client of this.clients) {

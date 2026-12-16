@@ -4,6 +4,7 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
@@ -24,6 +25,7 @@ const notice = element<HTMLDivElement>("#notice");
 const battlePanel = element<HTMLElement>("#battle");
 const attackButton = element<HTMLButtonElement>("#attack");
 const interactButton = element<HTMLButtonElement>("#interact");
+const resultPanel = element<HTMLElement>("#result");
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
 engine.setHardwareScalingLevel(Math.max(1, window.devicePixelRatio / 1.5));
 const scene = new Scene(engine);
@@ -47,6 +49,8 @@ const playerMaterial = material("player", "#d9825f");
 const otherMaterial = material("other", "#d9b560");
 const npcMaterial = material("npc", "#87679b");
 const itemMaterial = material("item", "#4398b4");
+const candyRed = material("candy-red", "#c7484b");
+const candyWhite = material("candy-white", "#fff9ec");
 const ground = MeshBuilder.CreateGround("ground", { width: 11, height: 10 }, scene);
 ground.position = new Vector3(5.5, -0.02, 5);
 ground.material = floorMaterial;
@@ -65,8 +69,9 @@ for (let z = 0; z < MAZE.length; z++) {
 
 const avatars = new Map<string, { mesh: ReturnType<typeof MeshBuilder.CreateSphere>; target: Vector3 }>();
 const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
+const candyMeshes = new Map<string, TransformNode>();
 let room: Room | undefined;
-let latest: Snapshot = { entities: [], battles: [], items: [] };
+let latest: Snapshot = { entities: [], battles: [], items: [], candyCanes: [], result: null };
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 const keys = new Set<string>();
 const touches = new Map<number, { x: number; z: number }>();
@@ -75,7 +80,7 @@ function showNotice(text: string): void {
   notice.textContent = text;
   if (messageTimer) clearTimeout(messageTimer);
   messageTimer = setTimeout(() => {
-    notice.textContent = "Find someone nearby and press interact.";
+    notice.textContent = "Move close to an item or character and press interact.";
   }, 6000);
 }
 
@@ -123,14 +128,49 @@ function updateSnapshot(snapshot: Snapshot): void {
       mesh.position.set(item.x, 0.175, item.z);
     }
   }
+  const presentCandy = new Set(snapshot.candyCanes.map((cane) => cane.id));
+  for (const [id, mesh] of candyMeshes) {
+    if (!presentCandy.has(id)) {
+      mesh.dispose();
+      candyMeshes.delete(id);
+    }
+  }
+  for (const cane of snapshot.candyCanes) {
+    if (candyMeshes.has(cane.id)) continue;
+    const root = new TransformNode(cane.id, scene);
+    root.position.set(cane.x, 0.1, cane.z);
+    const points = [
+      [0, 0.25], [0, 0.15], [0, 0.05], [0, -0.05], [0, -0.15],
+      [-0.04, -0.24], [-0.14, -0.27], [-0.23, -0.22], [-0.25, -0.12],
+    ];
+    points.forEach(([x, z], index) => {
+      const segment = MeshBuilder.CreateSphere(`${cane.id}-${index}`, { diameter: 0.14, segments: 6 }, scene);
+      segment.parent = root;
+      segment.position.set(x!, 0, z!);
+      segment.material = index % 2 === 0 ? candyRed : candyWhite;
+    });
+    candyMeshes.set(cane.id, root);
+  }
+  const self = snapshot.entities.find((entity) => entity.id === room?.sessionId);
+  element("#your-score").textContent = `You: ${self?.candyCanes ?? 0}`;
+  element("#remaining").textContent = `Remaining: ${snapshot.candyCanes.length}`;
+  element("#score-list").textContent = (snapshot.result?.standings ?? snapshot.entities)
+    .map((entity) => `${entity.name}: ${entity.candyCanes}`).join("\n");
+  resultPanel.hidden = !snapshot.result;
+  interactButton.disabled = !!snapshot.result;
+  if (snapshot.result) {
+    const winners = snapshot.result.standings.filter((entry) => snapshot.result!.winnerIds.includes(entry.id));
+    element("#result-title").textContent = `${winners.map((winner) => winner.name).join(" & ")} ${winners.length === 1 ? "wins" : "win"}!`;
+    element("#result-scores").textContent = snapshot.result.standings.map((entry) => `${entry.name}: ${entry.candyCanes}`).join("\n");
+  }
   updateBattle();
 }
 
 function updateBattle(): void {
   const self = latest.entities.find((entity) => entity.id === room?.sessionId);
   const battle = latest.battles.find((item) => item.id === self?.battleId);
-  battlePanel.hidden = !battle;
-  if (!battle || !self) return;
+  battlePanel.hidden = !battle || !!latest.result;
+  if (!battle || !self || latest.result) return;
   const opponentId = battle.first === self.id ? battle.second : battle.first;
   const opponent = latest.entities.find((entity) => entity.id === opponentId);
   const myHp = battle.first === self.id ? battle.firstHp : battle.secondHp;
@@ -180,6 +220,11 @@ document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) =>
 });
 interactButton.addEventListener("click", () => room?.send("interact"));
 attackButton.addEventListener("click", () => room?.send("attack"));
+element<HTMLButtonElement>("#play-again").addEventListener("click", () => {
+  const url = new URL(location.href);
+  url.searchParams.set("newRound", "1");
+  location.assign(url.href);
+});
 setInterval(sendMovement, 100);
 
 function resize(): void {
@@ -201,8 +246,15 @@ engine.runRenderLoop(() => {
 async function connect(): Promise<void> {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const serverUrl = import.meta.env.VITE_GAME_SERVER_URL || `${protocol}//${location.hostname}:2567`;
+  const url = new URL(location.href);
+  const newRound = url.searchParams.get("newRound") === "1";
+  if (newRound) {
+    url.searchParams.delete("newRound");
+    history.replaceState(null, "", url);
+  }
   try {
-    room = await new Client(serverUrl).joinOrCreate("maze");
+    const client = new Client(serverUrl);
+    room = newRound ? await client.create("maze") : await client.joinOrCreate("maze");
     status.textContent = "●  IN THE MAZE";
     room.onMessage("snapshot", (snapshot: Snapshot) => updateSnapshot(snapshot));
     room.onMessage("notice", (text: string) => showNotice(text));

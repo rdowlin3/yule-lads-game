@@ -15,7 +15,9 @@ Open the address printed by Vite (normally `http://localhost:5173`). Open anothe
 
 Move with **WASD** or arrow keys and press **E** or **Interact** near another character. On touchscreens use the directional buttons and **Interact**. During a battle, press **Attack** on your turn. The first to land three hits wins; after the battle both participants can explore and play again. Orange is you, gold is another player, and purple is the NPC.
 
-Five blue square items appear in random open cells in each maze. Walk over one to pick it up automatically; it follows your character, and each player can carry one at a time. Items do not affect battles. When a player disconnects, their item drops at their last position for someone else to collect.
+Five blue square items appear in random open cells in each maze. Move close to one and press **E** or **Interact** to pick it up. Each player can carry one item; interacting with another swaps it and drops the previous item at your position. A nearby item takes priority over starting a battle. Items do not affect battles. When a player disconnects, their item drops at their last position for someone else to collect.
+
+Twelve red-and-white candy canes are scattered around each maze. Walk over one to collect it automatically, even while carrying a blue item. Players and the Maze Keeper collect and compete independently; the score panel shows everyone's inventory and the number remaining. Characters in battle cannot collect until the battle ends. When the last cane is collected, the round ends immediately, including any ongoing battles. Whoever has the most wins, with tied leaders sharing the win. **Play again** creates a fresh round; players using it separately may enter different rooms. Departed players forfeit their candy canes and are not included in the final standings.
 
 The camera follows your explorer with a fixed orientation and shows only a nearby portion of the maze. Up and down always correspond to up and down on screen, as do left and right.
 
