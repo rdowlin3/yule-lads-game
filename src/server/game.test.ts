@@ -1,8 +1,191 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Game } from "./game.ts";
+import { NpcController } from "./npc.ts";
 import { canOccupy, MAZE } from "../shared/world.ts";
 import type { Item } from "../shared/world.ts";
+
+test("NPCs chase with the requested speeds and the cat abandons a player behind a wall", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  const player = game.entities.get("a")!;
+  const cat = game.entities.get("npc")!;
+  const santa = game.entities.get("santa")!;
+  const gryla = game.entities.get("gryla")!;
+  const controller = new NpcController(() => 0);
+  Object.assign(cat, { x: 1.5, z: 1.5 });
+  Object.assign(santa, { x: 1.5, z: 1.5 });
+  Object.assign(gryla, { x: 1.5, z: 1.5 });
+  Object.assign(player, { x: 8.5, z: 1.5 });
+  game.candyCanes.clear();
+  game.candyCanes.set("cane", { id: "cane", x: 1.5, z: 3.5 });
+  controller.update(game.entities, game.candyCanes, new Set(), new Map(), 0.1, 1000);
+  assert.ok(Math.abs(cat.x - 1.773) < 1e-9);
+  assert.ok(Math.abs(santa.x - 1.734) < 1e-9);
+  assert.ok(Math.abs(gryla.x - 1.773) < 1e-9);
+
+  Object.assign(player, { x: 4.5, z: 3.5 });
+  controller.update(game.entities, game.candyCanes, new Set(), new Map(), 0.1, 1100);
+  assert.ok(cat.x < 1.773, "cat returns toward candy instead of chasing through the wall");
+  assert.ok(gryla.x > 1.773 || gryla.z > 1.5, "Gryla continues pursuing behind the wall");
+  assert.ok(santa.x > 1.734 || santa.z > 1.5, "Santa continues pursuing behind the wall");
+});
+
+test("Gryla acquires within 30 blocks and switches to a closer player", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  game.addPlayer("b");
+  const gryla = game.entities.get("gryla")!;
+  const a = game.entities.get("a")!;
+  const b = game.entities.get("b")!;
+  Object.assign(gryla, { x: 5.5, z: 1.5 });
+  Object.assign(a, { x: 10.5, z: 1.5 });
+  Object.assign(b, { x: 15.5, z: 1.5 });
+  const controller = new NpcController(() => 0);
+  controller.update(game.entities, game.candyCanes, new Set(), new Map(), 0.1, 1000);
+  assert.ok(gryla.x > 5.5);
+  Object.assign(b, { x: 3.5, z: 1.5 });
+  const before = gryla.x;
+  controller.update(game.entities, game.candyCanes, new Set(), new Map(), 0.1, 1100);
+  assert.ok(gryla.x < before);
+  Object.assign(b, { x: 40.5, z: 1.5 });
+  a.battleId = "busy";
+  controller.update(game.entities, game.candyCanes, new Set(), new Map(), 0.1, 1200);
+  assert.ok(gryla.x > before - 0.273, "Gryla keeps tracking beyond the acquisition radius");
+});
+
+test("the cat acquires only visible players within 15 blocks", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  const player = game.entities.get("a")!;
+  const cat = game.entities.get("npc")!;
+  const entities = new Map([[cat.id, cat], [player.id, player]]);
+  const candy = new Map([["cane", { id: "cane", x: 1.5, z: 3.5 }]]);
+  const controller = new NpcController(() => 0);
+  Object.assign(cat, { x: 1.5, z: 1.5 });
+  Object.assign(player, { x: 17.5, z: 1.5 });
+  controller.update(entities, candy, new Set(), new Map(), 0.1, 1000);
+  assert.ok(cat.z > 1.5);
+  Object.assign(cat, { x: 1.5, z: 1.5 });
+  player.x = 16.5;
+  controller.update(entities, candy, new Set(), new Map(), 0.1, 1100);
+  assert.ok(cat.x > 1.5);
+});
+
+test("Gryla does not acquire a player outside 30 blocks", () => {
+  const game = new Game(() => 0.9);
+  game.addPlayer("a");
+  const player = game.entities.get("a")!;
+  const gryla = game.entities.get("gryla")!;
+  Object.assign(gryla, { x: 1.5, z: 1.5 });
+  Object.assign(player, { x: 40.5, z: 1.5 });
+  const controller = new NpcController(() => 0.9);
+  controller.update(new Map([[gryla.id, gryla], [player.id, player]]), game.candyCanes, new Set(), new Map(), 0.1, 1000);
+  assert.equal(gryla.x, 1.5);
+  assert.ok(gryla.z > 1.5, "Gryla wanders rather than following the distant player");
+});
+
+test("Gryla navigates around walls and snowballs stop her for three seconds", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  const player = game.entities.get("a")!;
+  const gryla = game.entities.get("gryla")!;
+  const controller = new NpcController(() => 0);
+  const entities = new Map([[gryla.id, gryla], [player.id, player]]);
+  Object.assign(gryla, { x: 2.5, z: 2.5 });
+  Object.assign(player, { x: 4.5, z: 3.5 });
+  for (let i = 0; i < 80 && Math.hypot(gryla.x - player.x, gryla.z - player.z) > 0.64; i++) {
+    controller.update(entities, game.candyCanes, new Set(), new Map(), 0.1, i * 100);
+    assert.ok(canOccupy(gryla.x, gryla.z));
+  }
+  assert.ok(Math.hypot(gryla.x - player.x, gryla.z - player.z) <= 0.64);
+
+  Object.assign(player, { x: 4.5, z: 1.5 });
+  Object.assign(gryla, { x: 8.5, z: 1.5 });
+  const snowball = [...game.items.values()].find((item) => item.type === "snowball")!;
+  snowball.carrierId = "a";
+  game.setInput("a", { x: 1, z: 0 }, 10000);
+  game.setInput("a", { x: 0, z: 0 }, 10000);
+  game.throwItem("a", 10000);
+  let hitAt = 0;
+  for (let i = 1; i <= 5 && !gryla.stunnedUntil; i++) {
+    hitAt = 10000 + i * 100;
+    game.update(0.1, hitAt);
+  }
+  assert.ok(gryla.stunnedUntil > 10000);
+  assert.equal(gryla.stunnedUntil, hitAt + 3000);
+  const position = { x: gryla.x, z: gryla.z };
+  game.update(0.1, gryla.stunnedUntil - 1);
+  assert.deepEqual({ x: gryla.x, z: gryla.z }, position);
+  game.update(0.1, gryla.stunnedUntil);
+  assert.notDeepEqual({ x: gryla.x, z: gryla.z }, position);
+});
+
+test("NPC battle choices use the specified probability boundaries", () => {
+  for (const [id, roll, expected] of [
+    ["npc", 0.5999, "steal"], ["npc", 0.6, "attack"],
+    ["gryla", 0.6999, "attack"], ["gryla", 0.7, "defend"],
+  ] as const) {
+    const game = new Game(() => roll);
+    game.addPlayer("a");
+    Object.assign(game.entities.get(id)!, { x: 1.9, z: 1.5 });
+    game.update(0, 1000);
+    const battle = [...game.battles.values()][0]!;
+    const index = battle.first === id ? 0 : 1;
+    assert.equal(battle.choices[index], expected);
+  }
+});
+
+test("Santa offers a private choice with a per-player cooldown and moves existing items", () => {
+  const game = new Game(() => 0);
+  game.addPlayer("a");
+  const player = game.entities.get("a")!;
+  const santa = game.entities.get("santa")!;
+  Object.assign(santa, { x: 1.9, z: 1.5 });
+  const sword = [...game.items.values()].find((item) => item.type === "sword")!;
+  const shield = [...game.items.values()].find((item) => item.type === "shield")!;
+  sword.carrierId = "a";
+  const itemCount = game.items.size;
+  game.update(0, 1000);
+  assert.equal(game.hasGift("a"), true);
+  assert.equal(game.battles.size, 0);
+  assert.match(game.chooseGift("a", "invalid")!, /not available/);
+  assert.equal(game.chooseGift("a", "shield"), undefined);
+  assert.equal(shield.carrierId, "a");
+  assert.equal(sword.carrierId, null);
+  assert.equal(sword.x, player.x);
+  assert.equal(game.items.size, itemCount);
+  game.update(0, 15999);
+  assert.equal(game.hasGift("a"), false);
+  game.update(0, 16000);
+  assert.equal(game.hasGift("a"), false);
+  player.x = 3.5;
+  game.update(0, 16100);
+  player.x = 1.5;
+  game.update(0, 16200);
+  assert.equal(game.hasGift("a"), true);
+  assert.equal(game.chooseGift("a", "candy"), undefined);
+  assert.equal(player.candyCanes, 5);
+  assert.equal(game.chooseGift("a", "candy"), "No Santa gift is available.");
+});
+
+test("only the cat collects among NPCs and only it appears in standings", () => {
+  const game = new Game(() => 0);
+  const santa = game.entities.get("santa")!;
+  const gryla = game.entities.get("gryla")!;
+  const cat = game.entities.get("npc")!;
+  game.candyCanes.clear();
+  game.candyCanes.set("santa", { id: "santa", x: santa.x, z: santa.z });
+  game.candyCanes.set("gryla", { id: "gryla", x: gryla.x, z: gryla.z });
+  game.candyCanes.set("cat", { id: "cat", x: cat.x, z: cat.z });
+  game.update(0, 1000);
+  assert.deepEqual([...game.candyCanes.keys()], ["santa", "gryla"]);
+  assert.equal(cat.candyCanes, 1);
+  assert.equal(santa.candyCanes + gryla.candyCanes, 0);
+  game.candyCanes.clear();
+  game.update(0, 1100);
+  assert.deepEqual(game.result!.standings.map((standing) => standing.id), ["npc"]);
+});
 
 test("the 60-by-60 maze has room for 100 canes and every open cell is reachable", () => {
   const width = MAZE[0].length;

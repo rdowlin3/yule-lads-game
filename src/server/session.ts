@@ -66,7 +66,7 @@ export class GameSession {
   }
 
   snapshot(id: string, now: number): RoomSnapshot {
-    return { game: this.game.snapshot(now), phase: this.phase, role: this.members.get(id)?.role ?? "unjoined", nextLobbyAt: this.nextLobbyAt };
+    return { game: this.game.snapshot(now), phase: this.phase, role: this.members.get(id)?.role ?? "unjoined", nextLobbyAt: this.nextLobbyAt, giftAvailable: this.game.hasGift(id) };
   }
 
   private resetLobby(): void {

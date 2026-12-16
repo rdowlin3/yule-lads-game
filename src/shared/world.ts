@@ -165,6 +165,7 @@ export type RoomSnapshot = {
   phase: GamePhase;
   role: SessionRole;
   nextLobbyAt: number | null;
+  giftAvailable: boolean;
 };
 
 export const PLAYER_RADIUS = 0.22;

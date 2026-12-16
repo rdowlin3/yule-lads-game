@@ -24,6 +24,8 @@ const canvas = element<HTMLCanvasElement>("#game");
 const status = element<HTMLDivElement>("#status");
 const notice = element<HTMLDivElement>("#notice");
 const battlePanel = element<HTMLElement>("#battle");
+const giftPanel = element<HTMLElement>("#gift");
+const giftButtons = document.querySelectorAll<HTMLButtonElement>("[data-gift]");
 const interactButton = element<HTMLButtonElement>("#interact");
 const throwButton = element<HTMLButtonElement>("#throw");
 const resultPanel = element<HTMLElement>("#result");
@@ -102,6 +104,8 @@ let role: SessionRole = "unjoined";
 let phase: RoomSnapshot["phase"] = "lobby";
 let pendingChoice: { battleId: string; round: number; action: BattleAction } | null = null;
 let displayedRoll: string | null = null;
+let giftAvailable = false;
+let giftPending = false;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
 const keys = new Set<string>();
 const touches = new Map<number, { x: number; z: number }>();
@@ -213,10 +217,10 @@ function updateSnapshot(snapshot: Snapshot): void {
   const immunity = self ? Math.max(0, Math.ceil((self.immuneUntil - snapshot.serverTime) / 1000)) : 0;
   element("#immunity").textContent = immunity ? `Battle immunity: ${immunity}s` : "";
   element("#remaining").textContent = `Remaining: ${snapshot.candyCanes.length}`;
-  element("#score-list").textContent = (snapshot.result?.standings ?? snapshot.entities)
+  element("#score-list").textContent = (snapshot.result?.standings ?? snapshot.entities.filter((entity) => entity.kind === "player" || entity.id === "npc"))
     .map((entity) => `${entity.name}: ${entity.candyCanes}`).join("\n");
   resultPanel.hidden = !snapshot.result;
-  interactButton.disabled = phase !== "running" || role !== "player" || !!self?.battleId || stun > 0;
+  interactButton.disabled = phase !== "running" || role !== "player" || !!self?.battleId || giftAvailable || stun > 0;
   throwButton.disabled = interactButton.disabled || !held;
   if (snapshot.result) {
     const winners = snapshot.result.standings.filter((entry) => snapshot.result!.winnerIds.includes(entry.id));
@@ -224,12 +228,23 @@ function updateSnapshot(snapshot: Snapshot): void {
     element("#result-scores").textContent = snapshot.result.standings.map((entry) => `${entry.name}: ${entry.candyCanes}`).join("\n");
   }
   updateBattle();
+  giftPanel.hidden = !giftAvailable || !!snapshot.result;
+  giftButtons.forEach((button) => {
+    const choice = button.dataset.gift;
+    button.disabled = giftPending || (choice !== "candy" && !snapshot.items.some((item) =>
+      item.type === choice && item.carrierId === null && !item.inFlight));
+  });
 }
 
 function updateRoom(snapshot: RoomSnapshot): void {
   const oldRole = role;
   role = snapshot.role;
   phase = snapshot.phase;
+  if (!snapshot.giftAvailable || !giftAvailable) {
+    giftPending = false;
+    element("#gift-error").textContent = "";
+  }
+  giftAvailable = snapshot.giftAvailable;
   if (phase !== "running") {
     pendingChoice = null;
     displayedRoll = null;
@@ -378,6 +393,12 @@ document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) =>
 });
 interactButton.addEventListener("click", () => room?.send("interact"));
 throwButton.addEventListener("click", () => room?.send("throw"));
+giftButtons.forEach((button) => button.addEventListener("click", () => {
+  if (!room || !giftAvailable || giftPending) return;
+  giftPending = true;
+  room.send("gift-choice", button.dataset.gift);
+  giftButtons.forEach((candidate) => { candidate.disabled = true; });
+}));
 battleButtons.forEach((button) => button.addEventListener("click", () => {
   const self = latest.entities.find((entity) => entity.id === room?.sessionId);
   const battle = latest.battles.find((candidate) => candidate.id === self?.battleId);
@@ -433,7 +454,14 @@ async function connect(): Promise<void> {
       joinButton.disabled = false;
       element("#join-error").textContent = text;
     });
-    room.onMessage("notice", (text: string) => showNotice(text));
+    room.onMessage("notice", (text: string) => {
+      if (giftAvailable && giftPending) {
+        giftPending = false;
+        element("#gift-error").textContent = text;
+        updateSnapshot(latest);
+      }
+      showNotice(text);
+    });
     room.onMessage("battle-error", (text: string) => {
       pendingChoice = null;
       showNotice(text);
@@ -444,6 +472,7 @@ async function connect(): Promise<void> {
       showNotice("Connection lost. Refresh the page to rejoin.");
       room = undefined;
       battlePanel.hidden = true;
+      giftPanel.hidden = true;
       joinButton.disabled = true;
       element("#join-error").textContent = "Connection lost. Refresh the page to rejoin.";
       element("#waiting-message").textContent = "Connection lost. Refresh the page to rejoin.";

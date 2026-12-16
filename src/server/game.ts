@@ -2,6 +2,7 @@ import { canOccupy, MAZE, PLAYER_COLORS } from "../shared/world.ts";
 import type { Battle, BattleAction, CandyCane, Entity, Item, ItemType, PlayerColor, Projectile, RoundResult, Snapshot } from "../shared/world.ts";
 import { resolveBattleRound } from "./battle.ts";
 import type { BattleOutcome } from "./battle.ts";
+import { NpcController } from "./npc.ts";
 
 type Input = { x: number; z: number; until: number };
 type Notice = { recipients: string[]; text: string };
@@ -47,20 +48,31 @@ export class Game {
   private nextBattle = 1;
   private nextDroppedCandy = 1;
   private nextProjectile = 1;
-  private npcDirection = { x: 0, z: 0 };
-  private nextNpcTurn = 0;
+  private readonly npcController: NpcController;
+  private readonly giftOffers = new Set<string>();
+  private readonly giftCooldowns = new Map<string, number>();
+  private readonly santaContacts = new Set<string>();
   private readonly random: () => number;
 
   constructor(random: () => number = Math.random) {
     this.random = random;
+    this.npcController = new NpcController(random);
     this.entities.set("npc", {
-      id: "npc", name: "Maze Keeper", kind: "npc", color: "#87679b",
+      id: "npc", name: "Yule Cat", kind: "npc", color: "#87679b",
       x: 7.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+    });
+    this.entities.set("santa", {
+      id: "santa", name: "Santa", kind: "npc", color: "#c33b36",
+      x: 9.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
+    });
+    this.entities.set("gryla", {
+      id: "gryla", name: "Gryla", kind: "npc", color: "#584438",
+      x: 15.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0, stunnedUntil: 0,
     });
     const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
       const position = { x: x + 0.5, z: z + 0.5 };
       return cell === "." && !SPAWNS.some(([sx, sz]) => sx === position.x && sz === position.z) &&
-        !(position.x === 7.5 && position.z === 7.5) ? [position] : [];
+        ![...this.entities.values()].some((entity) => entity.x === position.x && entity.z === position.z) ? [position] : [];
     }));
     if (cells.length < ITEM_TYPES.length + CANDY_CANE_COUNT + 1) throw new Error("Not enough open maze cells to place collectibles.");
     for (let i = 0; i < ITEM_TYPES.length; i++) {
@@ -95,11 +107,14 @@ export class Game {
     this.slots.delete(id);
     this.inputs.delete(id);
     this.directions.delete(id);
+    this.giftOffers.delete(id);
+    this.giftCooldowns.delete(id);
+    this.santaContacts.delete(id);
   }
 
   setInput(id: string, value: unknown, now: number): void {
     const player = this.entities.get(id);
-    if (this.result || !player || player.kind !== "player" || player.battleId || player.stunnedUntil > now) return;
+    if (this.result || !player || player.kind !== "player" || player.battleId || this.giftOffers.has(id) || player.stunnedUntil > now) return;
     if (!value || typeof value !== "object" || !("x" in value) || !("z" in value) ||
         typeof value.x !== "number" || typeof value.z !== "number" ||
         !Number.isFinite(value.x) || !Number.isFinite(value.z)) return;
@@ -115,24 +130,16 @@ export class Game {
     const step = Math.min(Math.max(dt, 0), 0.1);
     for (const [id, input] of this.inputs) {
       const player = this.entities.get(id);
-      if (player && !player.battleId && player.stunnedUntil <= now && input.until >= now) {
+      if (player && !player.battleId && !this.giftOffers.has(id) && player.stunnedUntil <= now && input.until >= now) {
         this.move(player, input.x * SPEED * step, input.z * SPEED * step);
       }
     }
-    const npc = this.entities.get("npc")!;
-    if (!npc.battleId && npc.stunnedUntil <= now) {
-      if (now >= this.nextNpcTurn) {
-        const directions = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }];
-        this.npcDirection = directions[Math.floor(this.random() * directions.length)]!;
-        this.nextNpcTurn = now + 1500;
-      }
-      this.move(npc, this.npcDirection.x * step, this.npcDirection.z * step);
-    }
+    this.npcController.update(this.entities, this.candyCanes, this.giftOffers, this.giftCooldowns, step, now);
     this.advanceProjectiles(step, now);
     this.advanceThrownItems(step);
     this.detectCollisions(now);
     for (const entity of this.entities.values()) {
-      if (entity.battleId) continue;
+      if (entity.battleId || this.giftOffers.has(entity.id) || entity.id === "santa" || entity.id === "gryla") continue;
       for (const cane of this.candyCanes.values()) {
         if (now < (this.droppedCandyAvailableAt.get(cane.id) ?? 0)) continue;
         if (Math.hypot(cane.x - entity.x, cane.z - entity.z) <= PICKUP_DISTANCE) {
@@ -147,7 +154,7 @@ export class Game {
 
   interact(id: string, now = Date.now()): void {
     const player = this.entities.get(id);
-    if (this.result || !player || player.kind !== "player" || player.battleId || player.stunnedUntil > now) return;
+    if (this.result || !player || player.kind !== "player" || player.battleId || this.giftOffers.has(id) || player.stunnedUntil > now) return;
     const held = this.heldItem(id);
     if (held?.type === "key" && Math.hypot(this.safe.x - player.x, this.safe.z - player.z) <= PICKUP_DISTANCE) {
       player.candyCanes += 15;
@@ -177,7 +184,7 @@ export class Game {
   throwItem(id: string, now: number): void {
     const player = this.entities.get(id);
     const item = this.heldItem(id);
-    if (this.result || !player || player.kind !== "player" || player.battleId || player.stunnedUntil > now) return;
+    if (this.result || !player || player.kind !== "player" || player.battleId || this.giftOffers.has(id) || player.stunnedUntil > now) return;
     if (!item) {
       this.notices.push({ recipients: [id], text: "Pick up an item first." });
       return;
@@ -226,30 +233,69 @@ export class Game {
     };
   }
 
+  hasGift(id: string): boolean {
+    return this.giftOffers.has(id);
+  }
+
+  chooseGift(id: string, choice: unknown): string | undefined {
+    const player = this.entities.get(id);
+    if (this.result || !player || player.kind !== "player" || !this.giftOffers.has(id)) return "No Santa gift is available.";
+    if (choice === "candy") {
+      player.candyCanes += 5;
+    } else {
+      const item = [...this.items.values()].find((candidate) =>
+        candidate.type === choice && candidate.carrierId === null && !candidate.inFlight);
+      if (!item) return "That item is not available in the maze. Choose another gift.";
+      this.dropItem(player);
+      item.carrierId = id;
+    }
+    this.giftOffers.delete(id);
+    this.notices.push({ recipients: [id], text: choice === "candy" ? "Santa gave you 5 candy canes!" : `Santa gave you ${String(choice)}!` });
+    return undefined;
+  }
+
   takeNotices(): Notice[] {
     return this.notices.splice(0);
   }
 
   private finishRound(): void {
-    const standings = [...this.entities.values()]
+    const standings = [...this.entities.values()].filter((entity) => entity.kind === "player" || entity.id === "npc")
       .map(({ id, name, kind, candyCanes }) => ({ id, name, kind, candyCanes }))
       .sort((a, b) => b.candyCanes - a.candyCanes);
     const highScore = standings[0]!.candyCanes;
     this.result = { standings, winnerIds: standings.filter((entry) => entry.candyCanes === highScore).map((entry) => entry.id) };
     this.inputs.clear();
+    this.giftOffers.clear();
     this.battles.clear();
     for (const entity of this.entities.values()) entity.battleId = null;
   }
 
   private detectCollisions(now: number): void {
     const entities = [...this.entities.values()];
+    const santa = this.entities.get("santa")!;
+    for (const id of this.santaContacts) {
+      const player = this.entities.get(id);
+      if (!player || Math.hypot(player.x - santa.x, player.z - santa.z) > COLLISION_DISTANCE) this.santaContacts.delete(id);
+    }
     for (let i = 0; i < entities.length; i++) {
       const first = entities[i]!;
-      if (first.battleId || first.immuneUntil > now || first.stunnedUntil > now) continue;
+      if (first.battleId || this.giftOffers.has(first.id) || first.stunnedUntil > now) continue;
       for (let j = i + 1; j < entities.length; j++) {
         const second = entities[j]!;
-        if (second.battleId || second.immuneUntil > now || second.stunnedUntil > now || (first.kind === "npc" && second.kind === "npc")) continue;
+        if (second.battleId || this.giftOffers.has(second.id) || second.stunnedUntil > now || (first.kind === "npc" && second.kind === "npc")) continue;
         if (Math.hypot(first.x - second.x, first.z - second.z) > COLLISION_DISTANCE) continue;
+        const player = first.kind === "player" ? first : second.kind === "player" ? second : undefined;
+        if (first.id === "santa" || second.id === "santa") {
+          if (player && !this.santaContacts.has(player.id)) {
+            this.santaContacts.add(player.id);
+            if (now < (this.giftCooldowns.get(player.id) ?? 0)) continue;
+            this.giftOffers.add(player.id);
+            this.giftCooldowns.set(player.id, now + IMMUNITY_MS);
+            this.inputs.delete(player.id);
+          }
+          continue;
+        }
+        if (first.immuneUntil > now || second.immuneUntil > now) continue;
         const id = String(this.nextBattle++);
         const battle: ActiveBattle = {
           id, first: first.id, second: second.id, firstHp: first.health, secondHp: second.health,
@@ -274,9 +320,9 @@ export class Game {
     if (index === null || battle.choices[index]) return;
     const npc = this.entities.get(index === 0 ? battle.first : battle.second)!;
     if (npc.stunnedUntil > now) return;
-    const opponent = index === 0 ? battle.second : battle.first;
-    const actions = this.heldItem(opponent)?.type === "eggnog" ? ACTIONS.filter((action) => action !== "flee") : ACTIONS;
-    battle.choices[index] = actions[Math.floor(this.random() * actions.length)]!;
+    battle.choices[index] = npc.id === "gryla"
+      ? (this.random() < 0.7 ? "attack" : "defend")
+      : (this.random() < 0.6 ? "steal" : "attack");
     if (index === 0) battle.firstReady = true;
     else battle.secondReady = true;
   }

@@ -1,6 +1,6 @@
 # The Yule Maze
 
-A browser multiplayer prototype: explore a snowy 60-by-60 3D maze together and battle another player or the wandering Maze Keeper when you collide. Babylon.js renders the maze; a Colyseus server owns movement, collision, NPC behavior, and combat.
+A browser multiplayer prototype: explore a snowy 60-by-60 3D maze with other players, Santa, Gryla, and the Yule Cat. Babylon.js renders the maze; a Colyseus server owns movement, collision, NPC behavior, and combat.
 
 ## Run locally
 
@@ -17,7 +17,15 @@ On Windows, Vite keeps its dependency cache under `%LOCALAPPDATA%\yule-lads-game
 
 Enter the exact name **Gryla** to join as an admin. Admins have a zoomed-out view, no character, and can start the game once at least one player has joined. Players wait in the maze until an admin starts the round. Anyone joining during a round waits for the next lobby.
 
-Move with **WASD** or arrow keys. On touchscreens use the directional buttons. Explorers have their chosen colors, and purple is the NPC.
+Move with **WASD** or arrow keys. On touchscreens use the directional buttons. Explorers have their chosen colors; Santa is red, Gryla is brown, and the Yule Cat is purple.
+
+## Maze characters
+
+- **Yule Cat** seeks candy canes. It chases a visible player within 15 blocks at 105% of player speed, but resumes collecting when the player is out of sight or range. In battle it chooses Steal 60% of the time and Attack 40%.
+- **Santa** wanders until he sees a player, then follows at 90% of player speed, including around corners. On collision he offers that player five bonus candy canes or an available item from the maze. Choosing an item drops any held item; items held by other players or in flight are unavailable. A player can receive another gift on a new encounter after a 15-second cooldown. The player cannot move or interact while choosing.
+- **Gryla** wanders until a player comes within 30 blocks, then pursues at 105% of player speed, even around corners or beyond 30 blocks. She switches targets if another player is closer. Snowballs stun her for three seconds. In battle she chooses Attack 70% of the time and Defend 30%.
+
+The characters do not interact with each other. Players and the Yule Cat can collect candy canes; Santa and Gryla cannot. Only players and the Yule Cat appear in the standings. For server efficiency, NPC maze routes are recalculated at most once per second except when a target changes; sight and movement are checked each simulation tick.
 
 Colored square items appear in random open cells: five swords, five shields, five eggnogs, 25 snowballs, and one key. Move close and press **E** or **Interact** to pick one up. Each player carries one item; picking up another swaps it and drops the previous one. Defeat or disconnect drops the held item at the character's position.
 
@@ -35,7 +43,7 @@ Stunned characters cannot move, interact, throw, choose battle actions, or start
 
 ## Battles
 
-Colliding with another player or the Maze Keeper automatically starts a two-character battle. Others cannot join, and both participants receive 15 seconds of immunity when it ends, including after a disconnect. Both choose **Attack**, **Defend**, **Steal**, or **Flee** simultaneously; choices stay hidden until resolved. The Maze Keeper chooses automatically. Each turn allows 30 seconds; if only one character times out, the other's attack or steal succeeds automatically, defend has no effect, and flee escapes. If both time out, nothing happens.
+Colliding with another player, Gryla, or the Yule Cat automatically starts a two-character battle. Others cannot join, and both participants receive 15 seconds of immunity when it ends, including after a disconnect. Both choose **Attack**, **Defend**, **Steal**, or **Flee** simultaneously; choices stay hidden until resolved. Gryla and the Yule Cat choose automatically. Each turn allows 30 seconds; if only one character times out, the other's attack or steal succeeds automatically, defend has no effect, and flee escapes. If both time out, nothing happens.
 
 Random exchanges show a wheel with the actual odds and the server's roll; the pointer lands on the resulting outcome. Nonrandom exchanges resolve without a spin. Sword and shield effects apply to attacks only, after turn penalties, with odds bounded between 0% and 100%. In Attack / Attack, each side's sword or opposing shield shifts the shared roll toward that side, so exactly one still hits. An attack against a timed-out opponent normally hits automatically, but a shield can reduce that chance.
 
@@ -54,7 +62,7 @@ Random exchanges show a wheel with the actual odds and the server's roll; the po
 
 A failed attack against defend or steal against defend transfers 25 percentage points of chance from that character to their opponent on the next turn only, bounded between 0% and 100%. For example, their next attack / attack roll becomes 25% versus 75%. A successful attack removes one heart; a steal transfers up to three candy canes. Health persists between battles. At zero hearts, the character drops half their candy canes, rounded up, in nearby reachable open cells and respawns with the rest and full health. Dropped candy canes become collectible after one second.
 
-One hundred red-and-white candy canes are scattered around each maze. Walk over one to collect it automatically, even while carrying an item. Players and the Maze Keeper collect and compete independently; the score panel shows everyone's inventory and the number remaining. Characters in battle cannot collect until the battle ends. Safe rewards are bonus points and do not change the number of canes remaining on the map. When the last cane is collected, the round ends immediately, including any ongoing battles. Whoever has the most wins, with tied leaders sharing the win. After 10 seconds, a fresh lobby opens automatically; existing players remain and waiting players enter as places become available. An admin must start each round. Departed players forfeit their candy canes and are not included in the final standings.
+One hundred red-and-white candy canes are scattered around each maze. Walk over one to collect it automatically, even while carrying an item. Players and the Yule Cat collect and compete independently; the score panel shows their scores and the number remaining. Characters in battle cannot collect until the battle ends. Safe and Santa rewards are bonus points and do not change the number of canes remaining on the map. When the last cane is collected, the round ends immediately, including any ongoing battles. Whoever has the most wins, with tied leaders sharing the win. After 10 seconds, a fresh lobby opens automatically; existing players remain and waiting players enter as places become available. An admin must start each round. Departed players forfeit their candy canes and are not included in the final standings.
 
 If every player leaves during a round, it is abandoned and a new lobby opens immediately.
 

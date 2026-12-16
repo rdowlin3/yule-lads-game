@@ -22,6 +22,20 @@ test("only Gryla can start and the world stays still until then", () => {
   assert.equal(session.phase, "running");
 });
 
+test("Santa's gift offer appears only in the recipient's room snapshot", () => {
+  const session = new GameSession();
+  for (const id of ["admin", "player", "other"]) session.connect(id);
+  session.join("admin", { name: "Gryla" });
+  session.join("player", { name: "First", color: PLAYER_COLORS[0] });
+  session.join("other", { name: "Second", color: PLAYER_COLORS[1] });
+  session.start("admin");
+  Object.assign(session.game.entities.get("santa")!, { x: 1.5, z: 1.5 });
+  session.update(0, 1000);
+  assert.equal(session.snapshot("player", 1000).giftAvailable, true);
+  assert.equal(session.snapshot("other", 1000).giftAvailable, false);
+  assert.equal(session.snapshot("admin", 1000).giftAvailable, false);
+});
+
 test("late arrivals wait through results and enter the next lobby without starting it", () => {
   const session = new GameSession();
   for (const id of ["admin", "player", "late"]) session.connect(id);

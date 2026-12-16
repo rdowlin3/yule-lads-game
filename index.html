@@ -18,6 +18,7 @@
         <h2>Find a friend.<br />Make some mischief.</h2>
         <p>Collect candy canes before they are all gone. The most wins!</p>
         <p class="legend">Items: red sword, blue shield, gold eggnog, purple key, white snowball. The safe is gray. Interact to pick up or swap.</p>
+        <p class="legend">NPCs: Santa is red, Gryla is brown, and the Yule Cat is purple.</p>
         <div class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <span>·</span> <kbd>E</kbd> interact <span>·</span> <kbd>F</kbd> throw</div>
       </section>
       <section class="scores" aria-label="Candy cane scores">
@@ -81,6 +82,22 @@
           <button type="button" data-action="defend">Defend</button>
           <button type="button" data-action="steal">Steal</button>
           <button type="button" data-action="flee">Flee</button>
+        </div>
+      </section>
+      <section id="gift" class="overlay" aria-label="Choose Santa's gift" hidden>
+        <div class="join-card">
+          <span class="guide-label">A GIFT FROM SANTA</span>
+          <h2>Choose your gift</h2>
+          <p>Choose five candy canes or an available item. Your current item will be dropped.</p>
+          <div class="battle-actions">
+            <button type="button" data-gift="candy">5 candy canes</button>
+            <button type="button" data-gift="sword">Sword</button>
+            <button type="button" data-gift="shield">Shield</button>
+            <button type="button" data-gift="eggnog">Eggnog</button>
+            <button type="button" data-gift="snowball">Snowball</button>
+            <button type="button" data-gift="key">Key</button>
+          </div>
+          <p id="gift-error" role="alert"></p>
         </div>
       </section>
       <section id="result" class="result" aria-label="Round results" aria-live="polite" hidden>
