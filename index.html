@@ -17,7 +17,7 @@
         <span class="guide-label">YOUR QUEST</span>
         <h2>Find a friend.<br />Make some mischief.</h2>
         <p>Collect candy canes before they are all gone. The most wins!</p>
-        <p class="legend">🟠 You &nbsp; 🟡 Explorer &nbsp; 🟣 Keeper<br />Collide to battle. Walk over candy canes to collect them. Interact with blue squares to pick up or swap.</p>
+        <p class="legend">Explorers choose their colors; the Keeper is purple.<br />Collide to battle. Walk over candy canes to collect them. Interact with blue squares to pick up or swap.</p>
         <div class="key-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <span>·</span> <kbd>E</kbd> interact</div>
       </section>
       <section class="scores" aria-label="Candy cane scores">
@@ -29,6 +29,32 @@
         <div id="score-list"></div>
       </section>
       <div id="notice" class="notice" role="status">Collide to battle. Interact near a blue square.</div>
+      <button id="start-game" class="start-game" type="button" hidden>Start game</button>
+      <section id="join-panel" class="overlay" aria-label="Join the game">
+        <form id="join-form" class="join-card">
+          <span class="guide-label">WELCOME TO THE MAZE</span>
+          <h2>Join the game</h2>
+          <label for="player-name">Name</label>
+          <input id="player-name" name="name" maxlength="24" autocomplete="nickname" required />
+          <label for="player-color">Character color</label>
+          <select id="player-color" name="color">
+            <option value="#d9825f">Orange</option>
+            <option value="#d9b560">Gold</option>
+            <option value="#4e8d70">Green</option>
+            <option value="#5289c2">Blue</option>
+          </select>
+          <p>Enter Gryla as your name to join as an admin.</p>
+          <p id="join-error" role="alert"></p>
+          <button id="join-button" type="submit" disabled>Join maze</button>
+        </form>
+      </section>
+      <section id="waiting-panel" class="overlay" aria-live="polite" hidden>
+        <div class="join-card">
+          <span class="guide-label">PLEASE WAIT</span>
+          <h2>Waiting for a place</h2>
+          <p id="waiting-message"></p>
+        </div>
+      </section>
       <section id="battle" class="battle" aria-label="Battle" hidden>
         <span class="guide-label">A FRIENDLY CHALLENGE</span>
         <h2 id="battle-title">Battle!</h2>
@@ -58,7 +84,7 @@
         <span class="guide-label">ALL CANDY CANES FOUND</span>
         <h2 id="result-title"></h2>
         <p id="result-scores"></p>
-        <button id="play-again" type="button">Play again</button>
+        <p id="next-round"></p>
       </section>
       <div class="controls" aria-label="Touch controls">
         <div class="dpad">

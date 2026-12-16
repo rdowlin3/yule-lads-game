@@ -11,10 +11,16 @@ export const MAZE = [
   "###########",
 ] as const;
 
+export const PLAYER_COLORS = ["#d9825f", "#d9b560", "#4e8d70", "#5289c2"] as const;
+export type PlayerColor = typeof PLAYER_COLORS[number];
+export type SessionRole = "unjoined" | "admin" | "player" | "waiting";
+export type GamePhase = "lobby" | "running" | "finished";
+
 export type Entity = {
   id: string;
   name: string;
   kind: "player" | "npc";
+  color: string;
   x: number;
   z: number;
   battleId: string | null;
@@ -79,6 +85,13 @@ export type Snapshot = {
   candyCanes: CandyCane[];
   result: RoundResult | null;
   serverTime: number;
+};
+
+export type RoomSnapshot = {
+  game: Snapshot;
+  phase: GamePhase;
+  role: SessionRole;
+  nextLobbyAt: number | null;
 };
 
 export const PLAYER_RADIUS = 0.22;

@@ -1,5 +1,5 @@
-import { canOccupy, MAZE } from "../shared/world.ts";
-import type { Battle, BattleAction, CandyCane, Entity, Item, RoundResult, Snapshot } from "../shared/world.ts";
+import { canOccupy, MAZE, PLAYER_COLORS } from "../shared/world.ts";
+import type { Battle, BattleAction, CandyCane, Entity, Item, PlayerColor, RoundResult, Snapshot } from "../shared/world.ts";
 import { resolveBattleRound } from "./battle.ts";
 import type { BattleOutcome } from "./battle.ts";
 
@@ -32,6 +32,7 @@ export class Game {
   readonly candyCanes = new Map<string, CandyCane>();
   result: RoundResult | null = null;
   private readonly inputs = new Map<string, Input>();
+  private readonly slots = new Map<string, number>();
   private readonly notices: Notice[] = [];
   private readonly droppedCandyAvailableAt = new Map<string, number>();
   private nextBattle = 1;
@@ -43,7 +44,7 @@ export class Game {
   constructor(random: () => number = Math.random) {
     this.random = random;
     this.entities.set("npc", {
-      id: "npc", name: "Maze Keeper", kind: "npc",
+      id: "npc", name: "Maze Keeper", kind: "npc", color: "#87679b",
       x: 7.5, z: 7.5, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0,
     });
     const cells = MAZE.flatMap((row, z) => [...row].flatMap((cell, x) => {
@@ -64,15 +65,15 @@ export class Game {
     }
   }
 
-  addPlayer(id: string): void {
+  addPlayer(id: string, name?: string, color?: PlayerColor): void {
     if (this.result) throw new Error("This round has ended.");
-    const used = new Set([...this.entities.values()]
-      .filter((entity) => entity.kind === "player")
-      .map((entity) => entity.name));
-    const slot = SPAWNS.findIndex((_, i) => !used.has(`Explorer ${i + 1}`));
+    if (this.entities.has(id)) throw new Error("Player already exists.");
+    const used = new Set(this.slots.values());
+    const slot = SPAWNS.findIndex((_, i) => !used.has(i));
     if (slot < 0) throw new Error("The maze is full.");
     const [x, z] = SPAWNS[slot]!;
-    this.entities.set(id, { id, name: `Explorer ${slot + 1}`, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0 });
+    this.slots.set(id, slot);
+    this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HP, immuneUntil: 0 });
   }
 
   removePlayer(id: string, now = Date.now()): void {
@@ -88,6 +89,7 @@ export class Game {
       }
     }
     this.entities.delete(id);
+    this.slots.delete(id);
     this.inputs.delete(id);
   }
 

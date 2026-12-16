@@ -11,12 +11,18 @@ export function createCamera(scene: Scene): ArcRotateCamera {
   return camera;
 }
 
-export function resizeCamera(camera: ArcRotateCamera, aspect: number): void {
-  const halfHeight = HALF_VIEW / Math.max(1, aspect);
+export function resizeCamera(camera: ArcRotateCamera, aspect: number, overview = false): void {
+  const halfHeight = overview
+    ? Math.max(5.5 / aspect, 5 / Math.cos(camera.beta)) * 1.1
+    : HALF_VIEW / Math.max(1, aspect);
   camera.orthoTop = halfHeight;
   camera.orthoBottom = -halfHeight;
   camera.orthoLeft = -halfHeight * aspect;
   camera.orthoRight = halfHeight * aspect;
+}
+
+export function showOverview(camera: ArcRotateCamera): void {
+  camera.setTarget(new Vector3(5.5, 0, 5), false, false, true);
 }
 
 export function followPlayer(camera: ArcRotateCamera, position: Vector3): void {

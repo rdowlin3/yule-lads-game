@@ -9,8 +9,8 @@ import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
 import { MAZE } from "../shared/world.ts";
-import type { Battle, BattleAction, Snapshot } from "../shared/world.ts";
-import { createCamera, followPlayer, resizeCamera } from "./camera.ts";
+import type { Battle, BattleAction, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
+import { createCamera, followPlayer, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
 
 function element<T extends HTMLElement>(selector: string): T {
@@ -25,6 +25,11 @@ const notice = element<HTMLDivElement>("#notice");
 const battlePanel = element<HTMLElement>("#battle");
 const interactButton = element<HTMLButtonElement>("#interact");
 const resultPanel = element<HTMLElement>("#result");
+const joinPanel = element<HTMLElement>("#join-panel");
+const waitingPanel = element<HTMLElement>("#waiting-panel");
+const joinForm = element<HTMLFormElement>("#join-form");
+const joinButton = element<HTMLButtonElement>("#join-button");
+const startButton = element<HTMLButtonElement>("#start-game");
 const battleButtons = document.querySelectorAll<HTMLButtonElement>(".battle-actions button");
 const battleRoll = element<HTMLElement>("#battle-roll");
 const rollWheel = element<HTMLElement>("#roll-wheel");
@@ -50,9 +55,7 @@ function material(name: string, color: string): StandardMaterial {
 const floorMaterial = material("snow", "#dce9df");
 const wallMaterial = material("pine", "#426b5e");
 const topMaterial = material("wall-top", "#719888");
-const playerMaterial = material("player", "#d9825f");
-const otherMaterial = material("other", "#d9b560");
-const npcMaterial = material("npc", "#87679b");
+const avatarMaterials = new Map<string, StandardMaterial>();
 const itemMaterial = material("item", "#4398b4");
 const candyRed = material("candy-red", "#c7484b");
 const candyWhite = material("candy-white", "#fff9ec");
@@ -77,6 +80,8 @@ const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
 const candyMeshes = new Map<string, TransformNode>();
 let room: Room | undefined;
 let latest: Snapshot = { entities: [], battles: [], items: [], candyCanes: [], result: null, serverTime: 0 };
+let role: SessionRole = "unjoined";
+let phase: RoomSnapshot["phase"] = "lobby";
 let pendingChoice: { battleId: string; round: number; action: BattleAction } | null = null;
 let displayedRoll: string | null = null;
 let messageTimer: ReturnType<typeof setTimeout> | undefined;
@@ -107,7 +112,12 @@ function updateSnapshot(snapshot: Snapshot): void {
     if (!avatar) {
       const mesh = MeshBuilder.CreateSphere(`avatar-${entity.id}`, { diameter: 0.64, segments: 12 }, scene);
       mesh.position.set(entity.x, 0.4, entity.z);
-      mesh.material = entity.kind === "npc" ? npcMaterial : entity.id === room?.sessionId ? playerMaterial : otherMaterial;
+      let avatarMaterial = avatarMaterials.get(entity.color);
+      if (!avatarMaterial) {
+        avatarMaterial = material(`avatar-${entity.color}`, entity.color);
+        avatarMaterials.set(entity.color, avatarMaterial);
+      }
+      mesh.material = avatarMaterial;
       avatar = { mesh, target: mesh.position.clone() };
       avatars.set(entity.id, avatar);
     }
@@ -159,21 +169,50 @@ function updateSnapshot(snapshot: Snapshot): void {
     candyMeshes.set(cane.id, root);
   }
   const self = snapshot.entities.find((entity) => entity.id === room?.sessionId);
-  element("#your-score").textContent = `You: ${self?.candyCanes ?? 0}`;
-  element("#your-health").textContent = `Health: ${"♥".repeat(self?.health ?? 0)}`;
+  element("#your-score").textContent = self ? `You: ${self.candyCanes}` : "";
+  element("#your-health").textContent = self ? `Health: ${"♥".repeat(self.health)}` : "";
   const immunity = self ? Math.max(0, Math.ceil((self.immuneUntil - snapshot.serverTime) / 1000)) : 0;
   element("#immunity").textContent = immunity ? `Battle immunity: ${immunity}s` : "";
   element("#remaining").textContent = `Remaining: ${snapshot.candyCanes.length}`;
   element("#score-list").textContent = (snapshot.result?.standings ?? snapshot.entities)
     .map((entity) => `${entity.name}: ${entity.candyCanes}`).join("\n");
   resultPanel.hidden = !snapshot.result;
-  interactButton.disabled = !!snapshot.result || !!self?.battleId;
+  interactButton.disabled = phase !== "running" || role !== "player" || !!self?.battleId;
   if (snapshot.result) {
     const winners = snapshot.result.standings.filter((entry) => snapshot.result!.winnerIds.includes(entry.id));
     element("#result-title").textContent = `${winners.map((winner) => winner.name).join(" & ")} ${winners.length === 1 ? "wins" : "win"}!`;
     element("#result-scores").textContent = snapshot.result.standings.map((entry) => `${entry.name}: ${entry.candyCanes}`).join("\n");
   }
   updateBattle();
+}
+
+function updateRoom(snapshot: RoomSnapshot): void {
+  const oldRole = role;
+  role = snapshot.role;
+  phase = snapshot.phase;
+  if (phase !== "running") {
+    pendingChoice = null;
+    displayedRoll = null;
+  }
+  if (oldRole !== role) {
+    keys.clear();
+    touches.clear();
+    resize();
+  }
+  joinPanel.hidden = role !== "unjoined";
+  waitingPanel.hidden = role !== "waiting";
+  element("#waiting-message").textContent = phase === "lobby"
+    ? "The maze is full. You will join when a player leaves."
+    : "A game is in progress. You will join the next lobby when a place is available.";
+  startButton.hidden = role !== "admin" || phase !== "lobby";
+  element<HTMLElement>(".controls").hidden = role !== "player";
+  status.textContent = role === "unjoined" ? "JOIN THE GAME"
+    : role === "waiting" ? "WAITING"
+    : phase === "lobby" ? "WAITING FOR GRYLA"
+    : phase === "running" ? "●  GAME IN PROGRESS" : "ROUND OVER";
+  element("#next-round").textContent = snapshot.nextLobbyAt === null ? ""
+    : `Next lobby in ${Math.max(0, Math.ceil((snapshot.nextLobbyAt - snapshot.game.serverTime) / 1000))}s.`;
+  updateSnapshot(snapshot.game);
 }
 
 function updateRoll(battle: Battle): void {
@@ -250,7 +289,7 @@ function updateBattle(): void {
 }
 
 function sendMovement(): void {
-  if (!room) return;
+  if (!room || role !== "player" || phase !== "running") return;
   let x = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
   let z = Number(keys.has("s") || keys.has("arrowdown")) - Number(keys.has("w") || keys.has("arrowup"));
   for (const direction of touches.values()) {
@@ -261,6 +300,7 @@ function sendMovement(): void {
 }
 
 window.addEventListener("keydown", (event) => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement) return;
   const key = event.key.toLowerCase();
   if (["w", "a", "s", "d", "arrowup", "arrowleft", "arrowdown", "arrowright", "e"].includes(key)) {
     event.preventDefault();
@@ -297,17 +337,24 @@ battleButtons.forEach((button) => button.addEventListener("click", () => {
   room.send("battle-choice", { action, round: battle.round });
   updateBattle();
 }));
-element<HTMLButtonElement>("#play-again").addEventListener("click", () => {
-  const url = new URL(location.href);
-  url.searchParams.set("newRound", "1");
-  location.assign(url.href);
+joinForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!room) return;
+  element("#join-error").textContent = "";
+  joinButton.disabled = true;
+  room.send("join", {
+    name: element<HTMLInputElement>("#player-name").value,
+    color: element<HTMLSelectElement>("#player-color").value,
+  });
 });
+startButton.addEventListener("click", () => room?.send("start"));
 setInterval(sendMovement, 100);
 
 function resize(): void {
   engine.resize();
   const aspect = engine.getRenderWidth() / engine.getRenderHeight();
-  resizeCamera(camera, aspect);
+  resizeCamera(camera, aspect, role === "admin");
+  if (role === "admin") showOverview(camera);
 }
 window.addEventListener("resize", resize);
 resize();
@@ -316,24 +363,25 @@ engine.runRenderLoop(() => {
     avatar.mesh.position = Vector3.Lerp(avatar.mesh.position, avatar.target, 0.2);
   }
   const self = room && avatars.get(room.sessionId);
-  if (self) followPlayer(camera, self.mesh.position);
+  if (role === "player" && self) followPlayer(camera, self.mesh.position);
   scene.render();
 });
 
 async function connect(): Promise<void> {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const serverUrl = import.meta.env.VITE_GAME_SERVER_URL || `${protocol}//${location.hostname}:2567`;
-  const url = new URL(location.href);
-  const newRound = url.searchParams.get("newRound") === "1";
-  if (newRound) {
-    url.searchParams.delete("newRound");
-    history.replaceState(null, "", url);
-  }
+  const serverUrl = import.meta.env.VITE_GAME_SERVER_URL || (import.meta.env.DEV
+    ? `${protocol}//${location.hostname}:2567`
+    : `${protocol}//${location.host}`);
   try {
     const client = new Client(serverUrl);
-    room = newRound ? await client.create("maze") : await client.joinOrCreate("maze");
-    status.textContent = "●  IN THE MAZE";
-    room.onMessage("snapshot", (snapshot: Snapshot) => updateSnapshot(snapshot));
+    room = await client.join("maze");
+    status.textContent = "JOIN THE GAME";
+    joinButton.disabled = false;
+    room.onMessage("snapshot", (snapshot: RoomSnapshot) => updateRoom(snapshot));
+    room.onMessage("join-error", (text: string) => {
+      joinButton.disabled = false;
+      element("#join-error").textContent = text;
+    });
     room.onMessage("notice", (text: string) => showNotice(text));
     room.onMessage("battle-error", (text: string) => {
       pendingChoice = null;
@@ -345,10 +393,15 @@ async function connect(): Promise<void> {
       showNotice("Connection lost. Refresh the page to rejoin.");
       room = undefined;
       battlePanel.hidden = true;
+      joinButton.disabled = true;
+      element("#join-error").textContent = "Connection lost. Refresh the page to rejoin.";
+      element("#waiting-message").textContent = "Connection lost. Refresh the page to rejoin.";
     });
     room.onError((_code, message) => showNotice(`Connection error: ${message}`));
   } catch (error) {
     status.textContent = "OFFLINE";
+    joinButton.disabled = true;
+    element("#join-error").textContent = "Could not connect. Check the server and refresh the page.";
     showNotice("Could not connect to the game server. Check that it is running, then refresh.");
     console.error("Could not connect to the game server:", error);
   }
