@@ -87,8 +87,12 @@ kbd { display: inline-block; padding: 4px 5px; margin-right: 2px; background: #e
   .key-hint { display: none; }
   .controls { left: 16px; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); justify-content: space-between; gap: 8px; }
   .item-controls { flex-direction: column; }
-  .dpad { display: grid; }
-  .notice { bottom: 130px; width: max-content; max-width: 90%; font-size: 11px; }
-  .battle-history { bottom: 130px; left: 16px; width: min(280px, 75vw); max-height: 28dvh; }
+  .dpad { display: grid; grid-template: repeat(2, 68px) / repeat(3, 68px); gap: 6px; }
+  .dpad button, .interact, .item-controls button { background: #355a4e80; border-color: #ffffff59; box-shadow: none; }
+  .dpad button { border-radius: 14px; font-size: 24px; }
+  .interact, .item-controls button { min-height: 52px; padding: 16px 22px; font-size: 13px; }
+  .dpad button:active, .interact:active, .item-controls button:active { background: #b77552b3; }
+  .notice { bottom: 170px; width: max-content; max-width: 90%; font-size: 11px; }
+  .battle-history { bottom: 170px; left: 16px; width: min(280px, 75vw); max-height: 28dvh; }
   .admin-zoom { right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); }
 }
