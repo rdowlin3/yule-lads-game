@@ -63,7 +63,8 @@ PLAYER_COLORS.forEach((color, index) => {
   colorOptions.append(label);
 });
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
-engine.setHardwareScalingLevel(Math.max(1, window.devicePixelRatio / 1.5));
+// Render at up to 2x native resolution; capped to protect phone GPUs.
+engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
 const scene = new Scene(engine);
 scene.useRightHandedSystem = true;
 scene.clearColor = new Color4(0.75, 0.84, 0.82, 1);
@@ -97,6 +98,7 @@ const characterTokens = new Map<string, {
 for (const [id, config] of Object.entries(characterTokenConfigs)) {
   const texture = new Texture(config.image, scene);
   texture.hasAlpha = true;
+  texture.anisotropicFilteringLevel = 4;
   const tokenMaterial = new StandardMaterial(`${id}-token`, scene);
   tokenMaterial.diffuseTexture = texture;
   tokenMaterial.useAlphaFromDiffuseTexture = true;
@@ -121,6 +123,7 @@ const itemMaterials = new Map<string, StandardMaterial>();
 for (const [type, config] of Object.entries(itemImageConfigs)) {
   const texture = new Texture(config.image, scene);
   texture.hasAlpha = true;
+  texture.anisotropicFilteringLevel = 4;
   const itemMaterial = new StandardMaterial(`item-${type}`, scene);
   itemMaterial.diffuseTexture = texture;
   itemMaterial.useAlphaFromDiffuseTexture = true;
@@ -131,6 +134,7 @@ for (const [type, config] of Object.entries(itemImageConfigs)) {
 }
 const safeTexture = new Texture("/assets/props/safe.png", scene);
 safeTexture.hasAlpha = true;
+safeTexture.anisotropicFilteringLevel = 4;
 const safeMaterial = new StandardMaterial("safe", scene);
 safeMaterial.diffuseTexture = safeTexture;
 safeMaterial.useAlphaFromDiffuseTexture = true;
@@ -757,6 +761,19 @@ window.addEventListener("keyup", (event) => {
 window.addEventListener("blur", () => { keys.clear(); touches.clear(); sendMovement(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { keys.clear(); touches.clear(); sendMovement(); }
+});
+
+document.querySelector(".controls")?.addEventListener("contextmenu", (event) => event.preventDefault());
+// Best-effort lock; only works in fullscreen on supporting browsers (not iOS Safari).
+document.addEventListener("pointerdown", () => {
+  if (!window.matchMedia("(pointer: coarse)").matches) return;
+  const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+  const lock = () => orientation.lock?.("landscape").catch(() => {});
+  if (document.fullscreenElement) lock();
+  else document.documentElement.requestFullscreen?.().then(lock).catch(() => {});
+}, { once: true });
+document.addEventListener("selectstart", (event) => {
+  if ((event.target as Element | null)?.closest?.(".controls")) event.preventDefault();
 });
 
 document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) => {
