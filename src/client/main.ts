@@ -12,7 +12,7 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
-import { HEALING_ANIMATION_MS, MAX_HEALTH, MAZE, ROLL_DURATION_MS } from "../shared/world.ts";
+import { HEALING_ANIMATION_MS, MAX_HEALTH, MAZE, PLAYER_COLORS, ROLL_DURATION_MS } from "../shared/world.ts";
 import type { Battle, BattleAction, ItemType, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
 import { createCamera, followPlayer, panOverview, pointerDirection, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
@@ -47,6 +47,21 @@ const rollWheel = element<HTMLElement>("#roll-wheel");
 const rollLegend = element<HTMLElement>("#roll-legend");
 const rollOutcome = element<HTMLElement>("#roll-outcome");
 const rollColors = ["#4e8d70", "#c7775c", "#d3b05e"];
+const colorOptions = element<HTMLElement>("#player-colors");
+PLAYER_COLORS.forEach((color, index) => {
+  const label = document.createElement("label");
+  label.className = "color-option";
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = "color";
+  input.value = color;
+  input.checked = index === 0;
+  input.setAttribute("aria-label", `Color ${index + 1}: ${color}`);
+  const swatch = document.createElement("span");
+  swatch.style.backgroundColor = color;
+  label.append(input, swatch);
+  colorOptions.append(label);
+});
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false });
 engine.setHardwareScalingLevel(Math.max(1, window.devicePixelRatio / 1.5));
 const scene = new Scene(engine);
@@ -587,9 +602,9 @@ function updateRoom(snapshot: RoomSnapshot): void {
   }
   joinPanel.hidden = role !== "unjoined";
   waitingPanel.hidden = role !== "waiting";
-  element("#waiting-message").textContent = phase === "lobby"
-    ? "The maze is full. You will join when a player leaves."
-    : "A game is in progress. You will join the next lobby when a place is available.";
+  element("#waiting-message").textContent = phase === "finished"
+    ? "The round is over. You will join the next lobby when a place is available."
+    : "The maze is full. You will join when a player leaves.";
   element<HTMLElement>("#admin-guide").hidden = role !== "admin";
   battleHistory.hidden = role !== "admin" || battleHistoryList.childElementCount === 0;
   adminZoomControls.hidden = role !== "admin";
@@ -785,7 +800,7 @@ joinForm.addEventListener("submit", (event) => {
   joinButton.disabled = true;
   room.send("join", {
     name: element<HTMLInputElement>("#player-name").value,
-    color: element<HTMLSelectElement>("#player-color").value,
+    color: element<HTMLInputElement>('input[name="color"]:checked').value,
   });
 });
 startButton.addEventListener("click", () => room?.send("start"));

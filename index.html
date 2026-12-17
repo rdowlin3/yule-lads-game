@@ -49,13 +49,10 @@
           <h2>Join the game</h2>
           <label for="player-name">Name</label>
           <input id="player-name" name="name" maxlength="24" autocomplete="nickname" required />
-          <label for="player-color">Character color</label>
-          <select id="player-color" name="color">
-            <option value="#d9825f">Orange</option>
-            <option value="#d9b560">Gold</option>
-            <option value="#4e8d70">Green</option>
-            <option value="#5289c2">Blue</option>
-          </select>
+          <fieldset class="color-picker">
+            <legend>Character color</legend>
+            <div id="player-colors" class="color-options"></div>
+          </fieldset>
           <p>Enter Gryla as your name to join as an admin.</p>
           <p id="join-error" role="alert"></p>
           <button id="join-button" type="submit" disabled>Join maze</button>

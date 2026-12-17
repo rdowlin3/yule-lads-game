@@ -11,11 +11,11 @@ npm install
 npm run dev
 ```
 
-Open the address printed by Vite (normally `http://localhost:5173`). Open another tab or browser to join the same maze. Each person enters a name and chooses a color. Up to four players can be in the maze; additional players wait for a place.
+Open the address printed by Vite (normally `http://localhost:5173`). Open another tab or browser to join the same maze. Each person enters a name and chooses from 12 color swatches. Up to 24 players can be in the maze; additional players wait for a place.
 
 On Windows, Vite keeps its dependency cache under `%LOCALAPPDATA%\yule-lads-game\vite` rather than in the repository to avoid sync-related file locks. Restart the dev server after pulling changes to its Vite configuration.
 
-Enter the exact name **Gryla** to join as an admin. Admins have a zoomed-out view, no character, and can start the game once at least one player has joined. Players wait in the maze until an admin starts the round. Anyone joining during a round waits for the next lobby.
+Enter the exact name **Gryla** to join as an admin. Admins have a zoomed-out view, no character, and can start the game once at least one player has joined. Players wait in the maze until an admin starts the round. New players can join an active round when a place is available; if the maze is full, they enter when a player leaves. Players joining during the results wait for the next lobby.
 
 Move with **WASD** or arrow keys. On touchscreens use the directional buttons. Explorers have their chosen colors; Santa is red, Gryla is brown, and the Yule Cat is purple.
 Players and NPCs start in random open locations each lobby.
@@ -44,7 +44,7 @@ Stunned characters cannot move, interact, throw, choose battle actions, or start
 
 ## Battles
 
-Colliding with another player, Gryla, or the Yule Cat automatically starts a two-character battle. Others cannot join, and both participants receive 15 seconds of immunity when it ends, including after a disconnect. Both choose **Attack**, **Defend**, **Steal**, or **Flee** simultaneously; choices stay hidden until resolved. Gryla and the Yule Cat choose automatically. Each turn allows 30 seconds; if only one character times out, the other's attack or steal succeeds automatically, defend has no effect, and flee escapes. If both time out, nothing happens. Attacks lunge toward opponents, fleeing characters move back up to 2.5 spaces while respecting maze walls, and successful steals animate a candy cane transfer.
+Colliding with another player, Gryla, or the Yule Cat automatically starts a two-character battle. Players receive 10 seconds of battle immunity when they enter an active round, or when a round starts if they were already in the lobby. Others cannot join a battle, and both participants receive 15 seconds of immunity when it ends, including after a disconnect. Both choose **Attack**, **Defend**, **Steal**, or **Flee** simultaneously; choices stay hidden until resolved. Gryla and the Yule Cat choose automatically. Each turn allows 30 seconds; if only one character times out, the other's attack or steal succeeds automatically, defend has no effect, and flee escapes. If both time out, nothing happens. Attacks lunge toward opponents, fleeing characters move back up to 2.5 spaces while respecting maze walls, and successful steals animate a candy cane transfer.
 
 Random exchanges show a wheel with the actual odds and the server's roll; the pointer lands on the resulting outcome. Nonrandom exchanges resolve without a spin. Sword and shield effects apply to attacks only, after turn penalties, with odds bounded between 0% and 100%. In Attack / Attack, each side's sword or opposing shield shifts the shared roll toward that side, so exactly one still hits. An attack against a timed-out opponent normally hits automatically, but a shield can reduce that chance.
 

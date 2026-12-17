@@ -22,7 +22,7 @@ const FLEE_DISTANCE = 2.5;
 const THROW_SPEED = 7;
 const ITEM_THROW_DISTANCE = 3;
 const ACTIONS: BattleAction[] = ["attack", "defend", "steal", "flee"];
-const MAX_PLAYERS = 4;
+export const MAX_PLAYERS = 24;
 
 type ActiveBattle = Battle & {
   choices: [BattleAction | null, BattleAction | null];
@@ -109,7 +109,7 @@ export class Game {
     if (!cells.length) throw new Error("No open cell available for a player.");
     const { x, z } = cells[Math.floor(this.random() * cells.length)]!;
     this.slots.set(id, slot);
-    this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HEALTH, immuneUntil: 0, stunnedUntil: 0, healingUntil: 0 });
+    this.entities.set(id, { id, name: name ?? `Explorer ${slot + 1}`, color: color ?? PLAYER_COLORS[slot % PLAYER_COLORS.length]!, kind: "player", x, z, battleId: null, candyCanes: 0, health: MAX_HEALTH, immuneUntil: 0, stunnedUntil: 0, healingUntil: 0 });
   }
 
   removePlayer(id: string, now = Date.now()): void {

@@ -61,7 +61,11 @@ export const MAZE = [
   "############################################################",
 ] as const;
 
-export const PLAYER_COLORS = ["#d9825f", "#d9b560", "#4e8d70", "#5289c2"] as const;
+export const PLAYER_COLORS = [
+  "#d9825f", "#d9b560", "#4e8d70", "#5289c2",
+  "#c84c4c", "#e778a7", "#9d5db5", "#5a58a8",
+  "#41a7aa", "#91b94e", "#8a6045", "#727c86",
+] as const;
 export const MAX_HEALTH = 3;
 export const ROLL_DURATION_MS = 4_700;
 export type PlayerColor = typeof PLAYER_COLORS[number];

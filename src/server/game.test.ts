@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Game } from "./game.ts";
 import { NpcController } from "./npc.ts";
-import { canOccupy, HEALING_ANIMATION_MS, MAZE } from "../shared/world.ts";
+import { canOccupy, HEALING_ANIMATION_MS, MAZE, PLAYER_COLORS } from "../shared/world.ts";
 import type { Item } from "../shared/world.ts";
 
 test("Santa follows a continuous patrol through all four corners and repeats it", () => {
@@ -719,6 +719,7 @@ test("players and NPCs start at random open, unoccupied locations", () => {
   const games = [new Game(() => 0), new Game(() => 0.999)];
   for (const game of games) {
     for (const id of ["a", "b", "c", "d"]) game.addPlayer(id);
+    for (let i = 4; i < 24; i++) game.addPlayer(`p${i}`);
     const entities = [...game.entities.values()];
     const occupied = new Set([
       `${game.safe.x},${game.safe.z}`,
@@ -731,6 +732,7 @@ test("players and NPCs start at random open, unoccupied locations", () => {
       assert.ok(!occupied.has(`${entity.x},${entity.z}`));
       if (entity.kind === "player") {
         assert.ok(entities.every((other) => other === entity || Math.hypot(other.x - entity.x, other.z - entity.z) > 1));
+        assert.ok(PLAYER_COLORS.some((color) => color === entity.color));
       }
     }
     assert.throws(() => game.addPlayer("extra"), /full/);
