@@ -768,19 +768,48 @@ document.addEventListener("selectstart", (event) => {
   if ((event.target as Element | null)?.closest?.(".controls")) event.preventDefault();
 });
 
-document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) => {
-  button.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    if (event.pointerType === "touch") mousePosition = null;
-    button.setPointerCapture(event.pointerId);
-    touches.set(event.pointerId, { x: Number(button.dataset.x), z: Number(button.dataset.z) });
-    sendMovement();
-  });
-  const release = (event: PointerEvent) => { touches.delete(event.pointerId); sendMovement(); };
-  button.addEventListener("pointerup", release);
-  button.addEventListener("pointercancel", release);
-  button.addEventListener("lostpointercapture", release);
+const dpad = document.querySelector<HTMLElement>(".dpad")!;
+const dpadButtons = [...dpad.querySelectorAll<HTMLButtonElement>("button")];
+const dpadPointers = new Map<number, HTMLButtonElement>();
+function updateDpadPressed(): void {
+  const active = new Set(dpadPointers.values());
+  dpadButtons.forEach((button) => button.classList.toggle("pressed", active.has(button)));
+}
+function dpadButtonAt(x: number, y: number): HTMLButtonElement | null {
+  return dpadButtons.find((button) => {
+    const rect = button.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  }) ?? null;
+}
+function setDpadDirection(pointerId: number, button: HTMLButtonElement): void {
+  if (dpadPointers.get(pointerId) === button) return;
+  dpadPointers.set(pointerId, button);
+  touches.set(pointerId, { x: Number(button.dataset.x), z: Number(button.dataset.z) });
+  updateDpadPressed();
+  sendMovement();
+}
+dpad.addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  if (event.pointerType === "touch") mousePosition = null;
+  dpad.setPointerCapture(event.pointerId);
+  const button = dpadButtonAt(event.clientX, event.clientY);
+  if (button) setDpadDirection(event.pointerId, button);
 });
+// Dragging across arrows switches direction; gaps between buttons keep the last direction.
+dpad.addEventListener("pointermove", (event) => {
+  if (!dpadPointers.has(event.pointerId) && !dpad.hasPointerCapture(event.pointerId)) return;
+  const button = dpadButtonAt(event.clientX, event.clientY);
+  if (button) setDpadDirection(event.pointerId, button);
+});
+const releaseDpad = (event: PointerEvent) => {
+  dpadPointers.delete(event.pointerId);
+  touches.delete(event.pointerId);
+  updateDpadPressed();
+  sendMovement();
+};
+dpad.addEventListener("pointerup", releaseDpad);
+dpad.addEventListener("pointercancel", releaseDpad);
+dpad.addEventListener("lostpointercapture", releaseDpad);
 // Fire on pointerdown so taps register while another finger holds the d-pad;
 // click (detail 0) remains for keyboard activation.
 interactButton.addEventListener("pointerdown", (event) => {
