@@ -2,6 +2,7 @@ import { Engine } from "@babylonjs/core/Engines/engine";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -11,8 +12,8 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { Client } from "colyseus.js";
 import type { Room } from "colyseus.js";
-import { HEALING_ANIMATION_MS, ITEM_COLORS, MAX_HEALTH, MAZE, ROLL_DURATION_MS } from "../shared/world.ts";
-import type { Battle, BattleAction, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
+import { HEALING_ANIMATION_MS, MAX_HEALTH, MAZE, ROLL_DURATION_MS } from "../shared/world.ts";
+import type { Battle, BattleAction, ItemType, RoomSnapshot, SessionRole, Snapshot } from "../shared/world.ts";
 import { createCamera, followPlayer, panOverview, pointerDirection, resizeCamera, showOverview } from "./camera.ts";
 import "./style.css";
 
@@ -66,13 +67,69 @@ const floorMaterial = material("snow", "#dce9df");
 const wallMaterial = material("pine", "#426b5e");
 const topMaterial = material("wall-top", "#719888");
 const avatarMaterials = new Map<string, StandardMaterial>();
-const itemMaterials = Object.fromEntries(
-  Object.entries(ITEM_COLORS).map(([type, color]) => [type, material(`item-${type}`, color)]),
-) as Record<keyof typeof ITEM_COLORS, StandardMaterial>;
-const safeMaterial = material("safe", "#535b68");
-const safeMesh = MeshBuilder.CreateBox("safe", { size: 0.6 }, scene);
+const characterTokenConfigs = {
+  npc: { image: "/assets/characters/yule-cat-cursed.png", width: 1.15, height: 1.6, frontSide: "bottom", mirrorWhen: null },
+  santa: { image: "/assets/characters/santa.png", width: 1.2, height: 1.6, frontSide: "left", mirrorWhen: "right" },
+  gryla: { image: "/assets/characters/gryla.png", width: 1.5, height: 1.6, frontSide: "right", mirrorWhen: "left" },
+} as const;
+const characterTokens = new Map<string, {
+  material: StandardMaterial;
+  width: number;
+  height: number;
+  frontSide: "bottom" | "left" | "right";
+  mirrorWhen: "left" | "right" | null;
+}>();
+for (const [id, config] of Object.entries(characterTokenConfigs)) {
+  const texture = new Texture(config.image, scene);
+  texture.hasAlpha = true;
+  const tokenMaterial = new StandardMaterial(`${id}-token`, scene);
+  tokenMaterial.diffuseTexture = texture;
+  tokenMaterial.useAlphaFromDiffuseTexture = true;
+  tokenMaterial.emissiveColor = Color3.White();
+  tokenMaterial.disableLighting = true;
+  tokenMaterial.backFaceCulling = false;
+  characterTokens.set(id, {
+    material: tokenMaterial,
+    width: config.width,
+    height: config.height,
+    frontSide: config.frontSide,
+    mirrorWhen: config.mirrorWhen,
+  });
+}
+const itemImageConfigs = {
+  sword: { image: "/assets/items/sword.webp", width: 0.52, height: 0.52 },
+  shield: { image: "/assets/items/shield.png", width: 0.5, height: 0.52 },
+  eggnog: { image: "/assets/items/eggnog.png", width: 0.28, height: 0.62 },
+  key: { image: "/assets/items/key.png", width: 0.32, height: 0.55 },
+} as const satisfies Record<Exclude<ItemType, "snowball">, { image: string; width: number; height: number }>;
+const itemMaterials = new Map<string, StandardMaterial>();
+for (const [type, config] of Object.entries(itemImageConfigs)) {
+  const texture = new Texture(config.image, scene);
+  texture.hasAlpha = true;
+  const itemMaterial = new StandardMaterial(`item-${type}`, scene);
+  itemMaterial.diffuseTexture = texture;
+  itemMaterial.useAlphaFromDiffuseTexture = true;
+  itemMaterial.emissiveColor = Color3.White();
+  itemMaterial.disableLighting = true;
+  itemMaterial.backFaceCulling = false;
+  itemMaterials.set(type, itemMaterial);
+}
+const safeTexture = new Texture("/assets/props/safe.png", scene);
+safeTexture.hasAlpha = true;
+const safeMaterial = new StandardMaterial("safe", scene);
+safeMaterial.diffuseTexture = safeTexture;
+safeMaterial.useAlphaFromDiffuseTexture = true;
+safeMaterial.emissiveColor = Color3.White();
+safeMaterial.disableLighting = true;
+safeMaterial.backFaceCulling = false;
+const safeMesh = MeshBuilder.CreatePlane("safe", { width: 0.64, height: 0.9 }, scene);
+safeMesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
 safeMesh.material = safeMaterial;
 const snowballMaterial = material("snowball-projectile", "#ffffff");
+const snowballShadowMaterial = material("snowball-shadow", "#68756f");
+snowballShadowMaterial.alpha = 0.28;
+snowballShadowMaterial.disableLighting = true;
+snowballShadowMaterial.backFaceCulling = false;
 const candyRed = material("candy-red", "#c7484b");
 const candyWhite = material("candy-white", "#fff9ec");
 const healingTexture = new DynamicTexture("healing", { width: 256, height: 128 }, scene, false);
@@ -120,6 +177,9 @@ for (let z = 0; z < MAZE.length; z++) {
 
 type Avatar = {
   mesh: ReturnType<typeof MeshBuilder.CreateSphere>;
+  token: ReturnType<typeof MeshBuilder.CreatePlane> | null;
+  tokenFrontSide: "bottom" | "left" | "right";
+  tokenMirrorWhen: "left" | "right" | null;
   label: ReturnType<typeof MeshBuilder.CreatePlane>;
   labelTexture: DynamicTexture;
   battleIndicator: ReturnType<typeof MeshBuilder.CreatePlane>;
@@ -134,8 +194,10 @@ type AvatarMotion =
   | { kind: "flee"; startedAt: number; from: Vector3 };
 type CandyTransfer = { mesh: TransformNode; from: Vector3; to: Vector3; startedAt: number };
 const avatars = new Map<string, Avatar>();
-const itemMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateBox>>();
-const projectileMeshes = new Map<string, ReturnType<typeof MeshBuilder.CreateSphere>>();
+const itemMeshes = new Map<string, Mesh>();
+const snowballItemShadows = new Map<string, Mesh>();
+const projectileMeshes = new Map<string, Mesh>();
+const projectileShadows = new Map<string, Mesh>();
 const candyMeshes = new Map<string, TransformNode>();
 const candyTransfers = new Map<string, CandyTransfer>();
 const animatedBattleResults = new Set<string>();
@@ -159,6 +221,26 @@ const ATTACK_ANIMATION_MS = 480;
 const FLEE_ANIMATION_MS = 750;
 const CANDY_TRANSFER_ANIMATION_MS = 700;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const cameraRight = new Vector3(1, 0, 0);
+const cameraUp = new Vector3(0, 1, 0);
+
+function updateCharacterTokenOrientation(avatar: Avatar): void {
+  if (!avatar.token) return;
+  const direction = avatar.motion?.kind === "attack"
+    ? avatar.motion.direction
+    : avatar.target.subtract(avatar.mesh.position);
+  if (direction.lengthSquared() < 0.000001) return;
+  const screenX = Vector3.Dot(direction, camera.getDirection(cameraRight));
+  const screenY = -Vector3.Dot(direction, camera.getDirection(cameraUp));
+  let mirrored = avatar.token.scaling.x < 0;
+  if (Math.abs(screenX) > 0.000001 && avatar.tokenMirrorWhen) {
+    mirrored = avatar.tokenMirrorWhen === "left" ? screenX < 0 : screenX > 0;
+    avatar.token.scaling.x = mirrored ? -1 : 1;
+  }
+  const frontAngle = avatar.tokenFrontSide === "bottom" ? Math.PI / 2
+    : avatar.tokenFrontSide === "left" ? Math.PI : 0;
+  avatar.token.rotation.z = Math.atan2(-screenY, screenX) + frontAngle + (mirrored ? Math.PI : 0);
+}
 
 function showNotice(text: string): void {
   notice.hidden = false;
@@ -242,6 +324,15 @@ function animateBattleResults(battles: Battle[], previousTargets: Map<string, Ve
   }
 }
 
+function createSnowballShadow(id: string): Mesh {
+  const shadow = MeshBuilder.CreateDisc(`snowball-shadow-${id}`, { radius: 0.18, tessellation: 16 }, scene);
+  shadow.rotation.x = Math.PI / 2;
+  shadow.scaling.y = 0.55;
+  shadow.position.y = -0.006;
+  shadow.material = snowballShadowMaterial;
+  return shadow;
+}
+
 function updateSnapshot(snapshot: Snapshot): void {
   latest = snapshot;
   const previousTargets = new Map<string, Vector3>();
@@ -258,6 +349,7 @@ function updateSnapshot(snapshot: Snapshot): void {
       avatar.battleIndicatorTexture.dispose();
       avatar.battleIndicator.dispose();
       avatar.healingIndicator.dispose();
+      avatar.token?.dispose();
       avatar.mesh.dispose();
       avatars.delete(id);
     }
@@ -267,12 +359,26 @@ function updateSnapshot(snapshot: Snapshot): void {
     if (!avatar) {
       const mesh = MeshBuilder.CreateSphere(`avatar-${entity.id}`, { diameter: 0.64, segments: 12 }, scene);
       mesh.position.set(entity.x, 0.4, entity.z);
-      let avatarMaterial = avatarMaterials.get(entity.color);
-      if (!avatarMaterial) {
-        avatarMaterial = material(`avatar-${entity.color}`, entity.color);
-        avatarMaterials.set(entity.color, avatarMaterial);
+      let token: ReturnType<typeof MeshBuilder.CreatePlane> | null = null;
+      const characterToken = characterTokens.get(entity.id);
+      if (characterToken) {
+        mesh.isVisible = false;
+        token = MeshBuilder.CreatePlane(`character-token-${entity.id}`, {
+          width: characterToken.width,
+          height: characterToken.height,
+        }, scene);
+        token.billboardMode = Mesh.BILLBOARDMODE_ALL;
+        token.parent = mesh;
+        token.position.set(0, 0.4, 0);
+        token.material = characterToken.material;
+      } else {
+        let avatarMaterial = avatarMaterials.get(entity.color);
+        if (!avatarMaterial) {
+          avatarMaterial = material(`avatar-${entity.color}`, entity.color);
+          avatarMaterials.set(entity.color, avatarMaterial);
+        }
+        mesh.material = avatarMaterial;
       }
-      mesh.material = avatarMaterial;
       const labelTexture = new DynamicTexture(`avatar-name-${entity.id}`, { width: 512, height: 128 }, scene, false);
       labelTexture.hasAlpha = true;
       const context = labelTexture.getContext();
@@ -298,7 +404,7 @@ function updateSnapshot(snapshot: Snapshot): void {
       }, scene);
       label.billboardMode = Mesh.BILLBOARDMODE_ALL;
       label.parent = mesh;
-      label.position.set(0, 0.82, 0);
+      label.position.set(0, token ? 1.9 : 0.82, 0);
       label.material = labelMaterial;
       const battleIndicatorTexture = new DynamicTexture(`battle-indicator-${entity.id}`, { width: 128, height: 128 }, scene, false);
       battleIndicatorTexture.hasAlpha = true;
@@ -323,7 +429,7 @@ function updateSnapshot(snapshot: Snapshot): void {
       const battleIndicator = MeshBuilder.CreatePlane(`battle-indicator-${entity.id}`, { width: 0.42, height: 0.42 }, scene);
       battleIndicator.billboardMode = Mesh.BILLBOARDMODE_ALL;
       battleIndicator.parent = mesh;
-      battleIndicator.position.set(0, 1.24, 0);
+      battleIndicator.position.set(0, token ? 2.25 : 1.24, 0);
       battleIndicator.material = battleIndicatorMaterial;
       battleIndicator.isVisible = false;
       const healingIndicator = MeshBuilder.CreatePlane(`healing-${entity.id}`, { width: 0.8, height: 0.4 }, scene);
@@ -332,7 +438,16 @@ function updateSnapshot(snapshot: Snapshot): void {
       healingIndicator.material = healingMaterial;
       healingIndicator.isVisible = false;
       avatar = {
-        mesh, label, labelTexture, battleIndicator, battleIndicatorTexture, healingIndicator, healingEndsAt: 0,
+        mesh,
+        token,
+        tokenFrontSide: characterToken?.frontSide ?? "bottom",
+        tokenMirrorWhen: characterToken?.mirrorWhen ?? null,
+        label,
+        labelTexture,
+        battleIndicator,
+        battleIndicatorTexture,
+        healingIndicator,
+        healingEndsAt: 0,
         target: mesh.position.clone(), motion: null,
       };
       avatars.set(entity.id, avatar);
@@ -346,29 +461,51 @@ function updateSnapshot(snapshot: Snapshot): void {
     if (!presentItems.has(id)) {
       mesh.dispose();
       itemMeshes.delete(id);
+      snowballItemShadows.get(id)?.dispose();
+      snowballItemShadows.delete(id);
     }
   }
   for (const item of snapshot.items) {
     let mesh = itemMeshes.get(item.id);
     if (!mesh) {
-      mesh = MeshBuilder.CreateBox(`item-${item.id}`, { size: 0.35 }, scene);
-      mesh.material = itemMaterials[item.type];
+      if (item.type === "snowball") {
+        mesh = MeshBuilder.CreateSphere(`item-${item.id}`, { diameter: 0.3, segments: 12 }, scene);
+        mesh.material = snowballMaterial;
+        snowballItemShadows.set(item.id, createSnowballShadow(item.id));
+      } else {
+        const config = itemImageConfigs[item.type];
+        const itemMaterial = itemMaterials.get(item.type);
+        if (!itemMaterial) throw new Error(`Missing image material for item type "${item.type}".`);
+        mesh = MeshBuilder.CreatePlane(`item-${item.id}`, { width: config.width, height: config.height }, scene);
+        mesh.billboardMode = Mesh.BILLBOARDMODE_ALL;
+        mesh.material = itemMaterial;
+      }
       itemMeshes.set(item.id, mesh);
     }
     const carrier = item.carrierId ? avatars.get(item.carrierId) : undefined;
+    const shadow = snowballItemShadows.get(item.id);
     if (carrier) {
       mesh.parent = carrier.mesh;
       mesh.position.set(0.5, 0.05, 0);
+      if (shadow) shadow.isVisible = false;
     } else {
-      mesh.position.set(item.x, item.inFlight ? 0.4 : 0.175, item.z);
+      const height = item.type === "snowball" ? 0.3 : itemImageConfigs[item.type].height;
+      mesh.position.set(item.x, item.inFlight ? 0.4 : height / 2, item.z);
+      if (shadow) {
+        shadow.position.x = item.x;
+        shadow.position.z = item.z;
+        shadow.isVisible = !item.inFlight;
+      }
     }
   }
-  safeMesh.position.set(snapshot.safe.x, 0.3, snapshot.safe.z);
+  safeMesh.position.set(snapshot.safe.x, 0.45, snapshot.safe.z);
   const presentProjectiles = new Set(snapshot.projectiles.map((projectile) => projectile.id));
   for (const [id, mesh] of projectileMeshes) {
     if (!presentProjectiles.has(id)) {
       mesh.dispose();
       projectileMeshes.delete(id);
+      projectileShadows.get(id)?.dispose();
+      projectileShadows.delete(id);
     }
   }
   for (const projectile of snapshot.projectiles) {
@@ -377,8 +514,11 @@ function updateSnapshot(snapshot: Snapshot): void {
       mesh = MeshBuilder.CreateSphere(projectile.id, { diameter: 0.22, segments: 8 }, scene);
       mesh.material = snowballMaterial;
       projectileMeshes.set(projectile.id, mesh);
+      projectileShadows.set(projectile.id, createSnowballShadow(projectile.id));
     }
     mesh.position.set(projectile.x, 0.4, projectile.z);
+    const shadow = projectileShadows.get(projectile.id);
+    if (shadow) shadow.position.set(projectile.x, -0.006, projectile.z);
   }
   const presentCandy = new Set(snapshot.candyCanes.map((cane) => cane.id));
   for (const [id, mesh] of candyMeshes) {
@@ -697,11 +837,16 @@ resize();
 engine.runRenderLoop(() => {
   const now = performance.now();
   for (const avatar of avatars.values()) {
+    updateCharacterTokenOrientation(avatar);
     const remaining = avatar.healingEndsAt - now;
     avatar.healingIndicator.isVisible = remaining > 0;
     if (remaining > 0) {
       const progress = 1 - Math.min(1, remaining / HEALING_ANIMATION_MS);
-      avatar.healingIndicator.position.set(0.65, 0.45 + (reducedMotion.matches ? 0.3 : progress * 0.65), 0);
+      avatar.healingIndicator.position.set(
+        0.65,
+        avatar.token ? 1.75 + (reducedMotion.matches ? 0.3 : progress * 0.65) : 0.45 + (reducedMotion.matches ? 0.3 : progress * 0.65),
+        0,
+      );
       avatar.healingIndicator.scaling.setAll(reducedMotion.matches ? 1 : 0.8 + 0.2 * Math.sin(Math.PI * progress));
     }
     const motion = avatar.motion;
