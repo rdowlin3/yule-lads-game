@@ -764,14 +764,6 @@ document.addEventListener("visibilitychange", () => {
 });
 
 document.querySelector(".controls")?.addEventListener("contextmenu", (event) => event.preventDefault());
-// Best-effort lock; only works in fullscreen on supporting browsers (not iOS Safari).
-document.addEventListener("pointerdown", () => {
-  if (!window.matchMedia("(pointer: coarse)").matches) return;
-  const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-  const lock = () => orientation.lock?.("landscape").catch(() => {});
-  if (document.fullscreenElement) lock();
-  else document.documentElement.requestFullscreen?.().then(lock).catch(() => {});
-}, { once: true });
 document.addEventListener("selectstart", (event) => {
   if ((event.target as Element | null)?.closest?.(".controls")) event.preventDefault();
 });
@@ -813,6 +805,9 @@ battleButtons.forEach((button) => button.addEventListener("click", () => {
 joinForm.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!room) return;
+  if (window.matchMedia("(pointer: coarse)").matches && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }
   element("#join-error").textContent = "";
   joinButton.disabled = true;
   room.send("join", {
