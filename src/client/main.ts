@@ -781,11 +781,21 @@ document.querySelectorAll<HTMLButtonElement>(".dpad button").forEach((button) =>
   button.addEventListener("pointercancel", release);
   button.addEventListener("lostpointercapture", release);
 });
-interactButton.addEventListener("click", () => room?.send("interact"));
+// Fire on pointerdown so taps register while another finger holds the d-pad;
+// click (detail 0) remains for keyboard activation.
+interactButton.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || interactButton.disabled) return;
+  event.preventDefault();
+  room?.send("interact");
+});
+interactButton.addEventListener("click", (event) => { if (event.detail === 0) room?.send("interact"); });
 throwButton.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "touch") mousePosition = null;
+  if (event.button !== 0 || throwButton.disabled) return;
+  event.preventDefault();
+  sendThrow();
 });
-throwButton.addEventListener("click", sendThrow);
+throwButton.addEventListener("click", (event) => { if (event.detail === 0) sendThrow(); });
 giftButtons.forEach((button) => button.addEventListener("click", () => {
   if (!room || !giftAvailable || giftPending) return;
   giftPending = true;
